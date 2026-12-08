@@ -21,10 +21,10 @@ from opencloak.app.hud import (  # noqa: E402
     draw_recording,
 )
 from opencloak.app.record import Recorder  # noqa: E402
+from opencloak.app.settings import ConfigError, find_config, load_config  # noqa: E402
 from opencloak.app.trace import ClapTrace  # noqa: E402
 from opencloak.core.capture import Phase, StartCapture  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
-from opencloak.core.config import ClapConfig, Config  # noqa: E402
 from opencloak.core.engine import Engine  # noqa: E402
 from opencloak.core.mask import arm_mask  # noqa: E402
 from opencloak.core.motion import MotionMeter  # noqa: E402
@@ -37,6 +37,11 @@ OUTPUT = Path("output")
 def parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="opencloak", description="Clap and turn invisible.")
     p.add_argument("--camera", type=int, default=0, help="camera index")
+    p.add_argument(
+        "--config",
+        type=Path,
+        help="TOML settings file (default: ./config.local.toml or ~/.config/opencloak/config.toml)",
+    )
     p.add_argument("--width", type=int, default=1280)
     p.add_argument("--height", type=int, default=720)
     p.add_argument("--no-mirror", action="store_true", help="don't flip the image")
@@ -62,7 +67,13 @@ def parse_args() -> argparse.Namespace:
 
 def main() -> None:
     args = parse_args()
-    cfg, clap_cfg = Config(), ClapConfig()
+    try:
+        path = find_config(args.config)
+        cfg, clap_cfg = load_config(path)
+    except ConfigError as e:
+        raise SystemExit(f"opencloak: {e}") from None
+    if path:
+        print(f"settings from {path}")
     mode = ClapMode(args.clap)
     clapper = ClapDetector(mode, clap_cfg)
     # always on: per-person mode needs it for masks even with claps off

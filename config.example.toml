@@ -1,0 +1,23 @@
+# Copy to config.local.toml (next to where you run opencloak) or to
+# ~/.config/opencloak/config.toml, and uncomment what you want to change.
+# Every setting in opencloak/core/config.py works here; its comments say what each does.
+
+[engine]
+# mask_grow_px = 10          # grow the person mask; raise if hair or fingers show
+# mask_feather_px = 15       # soft edge width
+# transition_s = 0.3         # vanish / reappear fade
+# shimmer = true             # heat-haze ripple during the fade
+# shimmer_px = 6.0
+# exposure_match = true      # E key
+# room_diff = true           # H key
+# arms = true                # A key
+# shadows = true             # O key
+# grain_match = true         # G key
+# capture_countdown_s = 3.0  # start-up capture
+# record_fps = 30
+# gif_max_s = 15
+
+[clap]
+# meet_max = 0.15            # how close the hands must get; raise if claps are missed
+# min_speed = 3.0            # how fast they must close; lower if slow claps are missed
+# cooldown_s = 1.0
