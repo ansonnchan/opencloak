@@ -5,6 +5,7 @@ import numpy as np
 from opencloak.core.background import BackgroundModel
 from opencloak.core.compositor import blend, distance_to, grow, soft_alpha
 from opencloak.core.config import DEFAULT, Config
+from opencloak.core.mask import MaskHistory, drop_small_blobs
 
 
 @dataclass
@@ -23,6 +24,7 @@ class Engine:
     def __init__(self, shape: tuple[int, int], cfg: Config = DEFAULT):
         self.cfg = cfg
         self.background = BackgroundModel(shape, cfg)
+        self._history = MaskHistory(cfg.mask_history)
         self.invisible = False
         # 0 = fully visible, 1 = fully gone; eased so vanishing fades instead of popping
         self._progress = 0.0
@@ -33,11 +35,13 @@ class Engine:
 
     def reset_background(self) -> None:
         self.background.reset()
+        self._history.clear()
 
     def step(self, frame: np.ndarray, person_prob: np.ndarray, now: float) -> StepResult:
         """frame: HxWx3 uint8. person_prob: HxW float in [0, 1]. now: seconds."""
         cfg = self.cfg
-        dist = distance_to(person_prob > cfg.mask_threshold)
+        person = drop_small_blobs(person_prob > cfg.mask_threshold, cfg.min_blob_frac)
+        dist = distance_to(self._history.push(person))
 
         self.background.update(frame, grow(dist, cfg.mask_grow_px + cfg.learn_margin_px))
         self._advance(now)

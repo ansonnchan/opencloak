@@ -5,14 +5,18 @@ from dataclasses import dataclass
 class Config:
     # segmentation confidence above this counts as "person"
     mask_threshold: float = 0.5
+    # blobs smaller than this share of the frame are false positives (a detached hand is ~1%)
+    min_blob_frac: float = 0.004
+    # union this many recent masks so fast moves don't leave a trail
+    mask_history: int = 3
     # grow the mask; segmentation misses the outline (hair, fingers) and leaves a halo
     mask_grow_px: int = 10
     # soft edge width so the cut-out doesn't look like a sticker
     mask_feather_px: int = 15
     # extra margin when learning, so blurry body edges never leak into the background
     learn_margin_px: int = 20
-    # frames a pixel must stay clear before we trust it; one missed mask frame = a ghost
-    learn_after_frames: int = 3
+    # frames a pixel must stay clear before we trust it (~0.3s); too low and motion leaves ghosts
+    learn_after_frames: int = 10
     # EMA rate: follows slow lighting changes without smearing in noise
     bg_alpha: float = 0.05
     # inpaint at reduced scale; it's slow at full res and blurry either way
