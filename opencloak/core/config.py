@@ -9,6 +9,8 @@ class Config:
     min_blob_frac: float = 0.004
     # union this many recent masks so fast moves don't leave a trail
     mask_history: int = 3
+    # keep a person's id through brief dropouts (turning sideways, an arm across the face)
+    track_timeout_s: float = 1.0
     # grow the mask; segmentation misses the outline (hair, fingers) and leaves a halo
     mask_grow_px: int = 10
     # soft edge width so the cut-out doesn't look like a sticker
@@ -55,8 +57,8 @@ class ClapConfig:
     double_window_s: float = 0.7
     # one toggle per clap, even if detection jitters
     cooldown_s: float = 1.0
-    # forget a person not seen for this long
-    person_timeout_s: float = 0.5
+    # forget a person's clap state when they're gone this long (matches the tracker)
+    person_timeout_s: float = 1.0
     # ignore bodies whose shoulders the model isn't sure about
     min_visibility: float = 0.5
 

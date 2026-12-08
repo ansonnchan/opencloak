@@ -2,8 +2,6 @@ from collections import deque
 from dataclasses import dataclass, field
 from enum import StrEnum
 
-import numpy as np
-
 from opencloak.core.body import Body
 from opencloak.core.config import DEFAULT_CLAP, ClapConfig
 
@@ -23,14 +21,13 @@ class Clap:
 @dataclass
 class _Person:
     id: int
-    anchor: np.ndarray  # shoulder midpoint, for matching across frames
-    width: float
     last_seen: float
     # (time, gap, side, height diff) for the last second or so; see Body for each
     history: deque = field(default_factory=lambda: deque(maxlen=60))
     # False after a clap until the hands separate again
     armed: bool = True
     last_clap: float = -1e9
+    last_toggle: float = -1e9
     # palms met: (when, which side the left palm was on while apart); confirmed if they don't cross
     pending: tuple[float, float] | None = None
 
@@ -53,36 +50,21 @@ class ClapDetector:
     def __init__(self, mode: ClapMode = ClapMode.SINGLE, cfg: ClapConfig = DEFAULT_CLAP):
         self.mode = mode
         self.cfg = cfg
+        # keyed by PersonTracker id
         self.people: dict[int, _Person] = {}
-        self._next_id = 0
-        self._last_toggle = -1e9
-        # ids of this frame's bodies, in the order they were passed in
-        self.body_ids: list[int | None] = []
         # for tuning: why the last near-clap didn't count
         self.last_rejected: str | None = None
 
-    def update(self, now: float, bodies: list[Body]) -> list[Clap]:
-        self.body_ids = []
+    def update(self, now: float, bodies: list[Body], ids: list[int]) -> list[Clap]:
+        """bodies and their tracker ids, in the same order."""
         claps: list[Clap] = []
-        free = dict(self.people)
-        for body in bodies:
+        for body, pid in zip(bodies, ids, strict=True):
+            # a half-turned body gives unreliable palm positions; skip it rather than guess
             if not body.shoulders_visible(self.cfg.min_visibility):
-                self.body_ids.append(None)
                 continue
-            person = self._match(free, body)
-            if person is None:
-                person = _Person(self._next_id, body.shoulder_mid, body.shoulder_width, now)
-                self.people[person.id] = person
-                self._next_id += 1
-            else:
-                del free[person.id]
-            person.anchor, person.width, person.last_seen = (
-                body.shoulder_mid,
-                body.shoulder_width,
-                now,
-            )
+            person = self.people.setdefault(pid, _Person(pid, now))
+            person.last_seen = now
             person.history.append((now, body.hand_gap(), body.hand_side(), body.hand_height_diff()))
-            self.body_ids.append(person.id)
             if self._clapped(person, now):
                 claps.append(Clap(now, person.id))
 
@@ -177,19 +159,11 @@ class ClapDetector:
         return out
 
     def _cooled(self, claps: list[Clap]) -> list[Clap]:
+        # per person, so two people can clap close together in per-person mode
         out = []
         for c in claps:
-            if c.t - self._last_toggle >= self.cfg.cooldown_s:
+            p = self.people[c.person_id]
+            if c.t - p.last_toggle >= self.cfg.cooldown_s:
                 out.append(c)
-                self._last_toggle = c.t
+                p.last_toggle = c.t
         return out
-
-    @staticmethod
-    def _match(people: dict[int, _Person], body: Body) -> _Person | None:
-        best, best_d = None, float("inf")
-        for p in people.values():
-            d = float(np.linalg.norm(p.anchor - body.shoulder_mid))
-            # shoulders don't jump more than a shoulder width between frames
-            if d < max(p.width, body.shoulder_width) and d < best_d:
-                best, best_d = p, d
-        return best

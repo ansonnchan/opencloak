@@ -2,8 +2,26 @@ import numpy as np
 
 from opencloak.core.body import L_INDEX, L_PINKY, L_SHOULDER, L_WRIST, R_SHOULDER, Body
 from opencloak.core.clap import ClapDetector, ClapMode
+from opencloak.core.tracking import PersonTracker
 
 FPS = 30
+
+
+class Det:
+    """Clap detector fed by a person tracker, as the app does."""
+
+    def __init__(self, mode: ClapMode = ClapMode.SINGLE):
+        self.clap = ClapDetector(mode)
+        self.tracker = PersonTracker()
+
+    def update(self, now, bodies):
+        return self.clap.update(now, bodies, self.tracker.update(now, bodies))
+
+    @property
+    def last_rejected(self):
+        return self.clap.last_rejected
+
+
 SW = 200.0  # shoulder width in pixels
 
 
@@ -43,13 +61,13 @@ def test_palm_gap_ignores_distance_from_camera():
 
 
 def test_a_clap_toggles():
-    claps = run(ClapDetector(), clap())
+    claps = run(Det(), clap())
     assert len(claps) == 1
     assert claps[0].person_id == 0
 
 
 def test_slowly_joining_hands_is_not_a_clap():
-    det = ClapDetector()
+    det = Det()
     gaps = [[g] for g in np.linspace(1.5, 0.1, 45)]  # 1.5 s to close
     assert run(det, gaps) == []
     assert det.last_rejected is not None and "slowly" in det.last_rejected
@@ -57,78 +75,78 @@ def test_slowly_joining_hands_is_not_a_clap():
 
 def test_rubbing_hands_is_not_a_clap():
     gaps = [[0.1 + 0.05 * (i % 3)] for i in range(60)]
-    assert run(ClapDetector(), gaps) == []
+    assert run(Det(), gaps) == []
 
 
 def test_raising_one_hand_is_not_a_clap():
     # one hand goes up and away: the gap only grows
     gaps = [[0.8 + i * 0.05] for i in range(30)]
-    assert run(ClapDetector(), gaps) == []
+    assert run(Det(), gaps) == []
 
 
 def test_holding_hands_together_after_a_clap_toggles_once():
     frames = [[1.5]] * 10 + [[1.0], [0.5], [0.1]] + [[0.1]] * 60
-    assert len(run(ClapDetector(), frames)) == 1
+    assert len(run(Det(), frames)) == 1
 
 
 def test_two_claps_far_apart_toggle_twice():
     frames = clap() + [[1.5]] * 30 + clap()
-    assert len(run(ClapDetector(), frames)) == 2
+    assert len(run(Det(), frames)) == 2
 
 
 def test_cooldown_stops_a_quick_second_clap():
     frames = clap()[:16] + [[1.5]] * 2 + [[1.0], [0.5], [0.1]] + [[1.2]] * 5
-    assert len(run(ClapDetector(), frames)) == 1
+    assert len(run(Det(), frames)) == 1
 
 
 def test_double_mode_needs_two_quick_claps():
     one = [[1.5]] * 5 + [[0.8], [0.1]] + [[1.2]] * 4
-    assert run(ClapDetector(ClapMode.DOUBLE), [[1.5]] * 5 + one + [[1.5]] * 40) == []
-    assert len(run(ClapDetector(ClapMode.DOUBLE), [[1.5]] * 5 + one + one + [[1.5]] * 5)) == 1
+    assert run(Det(ClapMode.DOUBLE), [[1.5]] * 5 + one + [[1.5]] * 40) == []
+    assert len(run(Det(ClapMode.DOUBLE), [[1.5]] * 5 + one + one + [[1.5]] * 5)) == 1
 
 
 def test_off_mode_never_toggles():
-    assert run(ClapDetector(ClapMode.OFF), clap()) == []
+    assert run(Det(ClapMode.OFF), clap()) == []
 
 
 def test_unsure_shoulders_are_ignored():
-    det = ClapDetector()
+    det = Det()
     claps = []
     for i, g in enumerate(clap()):
         claps += det.update(i / FPS, [body(640, g[0], vis=0.2)])
-    assert claps == [] and det.people == {}
+    assert claps == [] and det.clap.people == {}
+    # still tracked, so an invisible person who turns sideways keeps their id
+    assert list(det.tracker.tracks) == [0]
 
 
 def test_only_the_person_who_clapped_is_reported():
     still = [[1.5]] * len(clap())
     frames = [[a[0], b[0]] for a, b in zip(still, clap(), strict=True)]
-    claps = run(ClapDetector(), frames, xs=(300, 1000))
+    claps = run(Det(), frames, xs=(300, 1000))
     assert [c.person_id for c in claps] == [1]
 
 
-def test_people_keep_their_ids_as_they_move():
-    det = ClapDetector()
-    for i in range(20):
-        det.update(i / FPS, [body(300 + i * 5, 1.0), body(1000 - i * 5, 1.0)])
-    assert sorted(det.people) == [0, 1]
-    assert det.body_ids == [0, 1]
+def test_two_people_clapping_together_both_count():
+    frames = [[a[0], a[0]] for a in clap()]
+    claps = run(Det(), frames, xs=(300, 1000))
+    assert sorted(c.person_id for c in claps) == [0, 1]
 
 
 def test_a_small_natural_clap_counts():
     # starts under a shoulder width apart, palms read as 0.4 at contact (motion blur)
     frames = [[0.9]] * 10 + [[0.65], [0.4]] + [[0.4]] * 2 + [[0.8]] * 10
-    assert len(run(ClapDetector(), frames)) == 1
+    assert len(run(Det(), frames)) == 1
 
 
 def test_fidgeting_near_each_other_is_not_a_clap():
     # hands wobble between 0.3 and 0.6 quickly: fast, but never a big drop
     gaps = [[0.3 if i % 2 else 0.6] for i in range(60)]
-    assert run(ClapDetector(), gaps) == []
+    assert run(Det(), gaps) == []
 
 
 def test_a_clap_seen_in_only_two_frames_counts():
     # camera at 15 fps in dim light: apart, then together, nothing in between
-    det = ClapDetector()
+    det = Det()
     claps = []
     for i, g in enumerate([1.0] * 5 + [0.2] * 3 + [1.0] * 5):
         claps += det.update(i / 15, [body(640, g)])
@@ -138,14 +156,14 @@ def test_a_clap_seen_in_only_two_frames_counts():
 def test_crossing_arms_is_not_a_clap():
     # palms close fast, pass each other, and end up on the opposite sides
     frames = [[1.5]] * 10 + [[1.0], [0.5], [0.2], [-0.2], [-0.6], [-0.9]] + [[-1.0]] * 10
-    det = ClapDetector()
+    det = Det()
     assert run(det, frames) == []
     assert "crossed" in det.last_rejected
 
 
 def test_crossing_already_past_on_the_meeting_frame_is_not_a_clap():
     # at 15 fps the hands can jump straight from apart to crossed
-    det = ClapDetector()
+    det = Det()
     claps = []
     for i, g in enumerate([1.0] * 5 + [-0.3] * 5):
         claps += det.update(i / 15, [body(640, g)])
@@ -154,7 +172,7 @@ def test_crossing_already_past_on_the_meeting_frame_is_not_a_clap():
 
 def test_palms_meeting_at_different_heights_is_not_a_clap():
     # forearms stacked one above the other
-    det = ClapDetector()
+    det = Det()
     claps = []
     for i, (g, dy) in enumerate([(1.5, 0.0)] * 10 + [(0.0, 0.43)] * 10):
         claps += det.update(i / FPS, [body(640, g, dy=dy)])
@@ -165,11 +183,11 @@ def test_palms_meeting_at_different_heights_is_not_a_clap():
 def test_a_clap_with_slight_landmark_jitter_past_contact_counts():
     # palms read as slightly overlapping after contact; within the crossing margin
     frames = [[1.5]] * 10 + [[1.0], [0.4], [-0.1], [-0.05], [0.0], [0.1]] + [[1.2]] * 10
-    assert len(run(ClapDetector(), frames)) == 1
+    assert len(run(Det(), frames)) == 1
 
 
 def test_clap_is_reported_shortly_after_contact():
-    det = ClapDetector()
+    det = Det()
     times = []
     for i, g in enumerate(clap()):
         if det.update(i / FPS, [body(640, g[0])]):
