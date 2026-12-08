@@ -30,3 +30,35 @@ class Config:
 
 
 DEFAULT = Config()
+
+
+@dataclass(frozen=True)
+class ClapConfig:
+    # distances are in shoulder widths, so how far you sit from the camera doesn't matter
+    # the palm gap must shrink by at least this much (natural claps start ~0.5-0.8 apart)...
+    min_drop: float = 0.5
+    # ...ending this close (palm centres; motion blur keeps them from reading as 0)...
+    meet_max: float = 0.45
+    # ...closing at least this fast (shoulder widths / s); rubbing or slowly joining hands is slower
+    min_speed: float = 3.0
+    # how far back to look for the widest point before the hands met
+    lookback_s: float = 0.4
+    # palms meeting at very different heights are stacked forearms, not a clap
+    max_height_diff: float = 0.4
+    # after the palms meet, watch this long for them passing each other (crossing arms)
+    confirm_s: float = 0.15
+    # how far past each other the palms must get to count as crossed (absorbs landmark jitter)
+    cross_margin: float = 0.15
+    # hands must separate past this before the same person can clap again
+    rearm: float = 0.6
+    # double-clap mode: second clap within this window
+    double_window_s: float = 0.7
+    # one toggle per clap, even if detection jitters
+    cooldown_s: float = 1.0
+    # forget a person not seen for this long
+    person_timeout_s: float = 0.5
+    # ignore bodies whose shoulders the model isn't sure about
+    min_visibility: float = 0.5
+
+
+DEFAULT_CLAP = ClapConfig()
