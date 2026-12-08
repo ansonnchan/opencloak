@@ -1,0 +1,75 @@
+import numpy as np
+
+from opencloak.core.background import BackgroundModel
+from opencloak.core.config import Config
+
+H, W = 40, 60
+CFG = Config(learn_after_frames=1, bg_alpha=0.5, fill_every_frames=1)
+
+
+def solid(v: int) -> np.ndarray:
+    return np.full((H, W, 3), v, np.uint8)
+
+
+def no_one() -> np.ndarray:
+    return np.zeros((H, W), bool)
+
+
+def test_learns_clear_pixels_on_first_sight():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(120), no_one())
+    assert bg.coverage == 1.0
+    assert (bg.plate() == 120).all()
+
+
+def test_never_learns_where_a_person_is():
+    bg = BackgroundModel((H, W), CFG)
+    person = no_one()
+    person[:, :30] = True
+    bg.update(solid(200), person)
+    assert not bg.seen[:, :30].any()
+    assert bg.seen[:, 30:].all()
+    assert bg.coverage == 0.5
+
+
+def test_waits_for_a_clear_streak_before_learning():
+    bg = BackgroundModel((H, W), Config(learn_after_frames=3))
+    for _ in range(2):
+        bg.update(solid(50), no_one())
+    assert bg.coverage == 0.0
+    bg.update(solid(50), no_one())
+    assert bg.coverage == 1.0
+
+
+def test_streak_restarts_after_a_person_passes():
+    bg = BackgroundModel((H, W), Config(learn_after_frames=2))
+    everyone = np.ones((H, W), bool)
+    bg.update(solid(50), no_one())
+    bg.update(solid(50), everyone)
+    bg.update(solid(50), no_one())
+    assert bg.coverage == 0.0
+
+
+def test_ema_drifts_toward_new_light():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(100), no_one())
+    bg.update(solid(200), no_one())
+    assert (bg.plate() == 150).all()
+
+
+def test_plate_fills_unseen_spots_from_neighbours():
+    bg = BackgroundModel((H, W), Config(learn_after_frames=1, fill_scale=1.0))
+    person = no_one()
+    person[15:25, 25:35] = True
+    bg.update(solid(90), person)
+    plate = bg.plate()
+    hole = plate[15:25, 25:35]
+    # filled from a uniform 90 surrounding, so the hole should land near 90, not black
+    assert abs(int(hole.mean()) - 90) <= 5
+
+
+def test_reset_forgets_everything():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(80), no_one())
+    bg.reset()
+    assert bg.coverage == 0.0
