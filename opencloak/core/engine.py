@@ -6,7 +6,7 @@ import numpy as np
 from opencloak.core.background import BackgroundModel
 from opencloak.core.compositor import blend, distance_to, grow, soft_alpha
 from opencloak.core.config import DEFAULT, Config
-from opencloak.core.mask import MaskHistory, drop_small_blobs, split_by_people
+from opencloak.core.mask import MaskHistory, drop_small_blobs, near_differences, split_by_people
 
 # progress key for single mode, where everyone vanishes together
 EVERYONE = None
@@ -45,6 +45,7 @@ class Engine:
         # eased so vanishing fades instead of popping
         self._progress: dict[int | None, float] = {}
         self._last_t: float | None = None
+        self.room_diff = cfg.room_diff
 
     def toggle(self, person_id: int | None = EVERYONE) -> None:
         if person_id is EVERYONE:
@@ -87,11 +88,33 @@ class Engine:
             for m in split:
                 person = person | m
 
-        dist = distance_to(self._history.push(person))
+        covered = self._history.push(person)
+        dist = distance_to(covered)
+        # learning follows the segmenter alone: if the room really changed next to you (a bag
+        # moved), it gets learned instead of hidden forever
         self.background.update(frame, grow(dist, cfg.mask_grow_px + cfg.learn_margin_px))
         self._advance(now, people is not None, list(masks))
 
+        plate = None
         if people is None:
+            if (
+                self.room_diff
+                and self._progress.get(EVERYONE, 0.0) > 0
+                and self.background.coverage > 0
+            ):
+                plate = self.background.plate()
+                extra = near_differences(
+                    frame,
+                    plate,
+                    covered,
+                    self.background.seen,
+                    cfg.room_diff_level,
+                    cfg.room_diff_band_px,
+                    cfg.room_diff_bridge_px,
+                    cfg.room_diff_light_change,
+                )
+                if extra.any():
+                    dist = distance_to(covered | extra)
             alpha = self._everyone_alpha(dist)
         else:
             alpha = self._people_alpha(masks, unassigned, now)
@@ -99,7 +122,7 @@ class Engine:
         out = frame
         # nothing learned yet means nothing to show through; stay visible
         if alpha is not None and self.background.coverage > 0:
-            out = blend(frame, self.background.plate(), alpha)
+            out = blend(frame, self.background.plate() if plate is None else plate, alpha)
         else:
             alpha = None
 

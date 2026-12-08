@@ -39,6 +39,18 @@ class Config:
     exposure_rekey_frames: int = 30
     # never correct the background by more than this (a bad estimate stays a small error)
     exposure_max_change: float = 0.25
+    # also hide what clearly differs from the captured room right next to someone: blurred
+    # fast hands, hair the segmenter misses, their shadow
+    room_diff: bool = True
+    # a pixel differing from the room by more than this (0-255, strongest channel) is "them";
+    # sensor noise and leftover exposure mismatch stay well under it
+    room_diff_level: int = 30
+    # ...within this many pixels of their mask (a fast raised arm smears ~200 px at 720p)
+    room_diff_band_px: float = 250
+    # ...and connected to it, bridging gaps up to this wide (a blurred edge can fade out)
+    room_diff_bridge_px: float = 24
+    # ...but not a lighting change: every channel scaled alike, by at most this much
+    room_diff_light_change: float = 0.25
     # fade in/out duration for vanish/reappear
     transition_s: float = 0.3
     # below this coverage, hint the user to move around

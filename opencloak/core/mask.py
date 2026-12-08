@@ -65,3 +65,50 @@ def split_by_people(
 def _distance_small(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     small = cv2.resize(mask.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST)
     return cv2.distanceTransform(1 - small, cv2.DIST_L2, cv2.DIST_MASK_5)
+
+
+def near_differences(
+    frame: np.ndarray,
+    plate: np.ndarray,
+    person: np.ndarray,
+    seen: np.ndarray,
+    level: int,
+    band_px: float,
+    bridge_px: float = 24,
+    light_change: float = 0.25,
+    scale: float = 0.25,
+) -> np.ndarray:
+    """Pixels next to a person that clearly differ from the captured room: blurred fast hands,
+    stray hair, the mask lagging, their shadow. HxW bool, not including the person mask."""
+    h, w = person.shape
+    size = (max(1, round(w * scale)), max(1, round(h * scale)))
+    f = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+    b = cv2.resize(plate, size, interpolation=cv2.INTER_AREA)
+    # strongest channel, so a colour change counts as much as a brightness change; the median
+    # drops sensor-noise specks
+    d = cv2.medianBlur(cv2.absdiff(f, b).max(axis=2), 3)
+    # any cell the body touches is body; a half-covered edge cell differs from the room only
+    # because of the body in it, and would grow the outline
+    p = cv2.resize(person.view(np.uint8) * 255, size, interpolation=cv2.INTER_AREA) > 0
+    s = cv2.resize(seen.view(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+    # a lighting change (camera exposure, a lamp) scales every channel about equally and not
+    # by much; hiding it would stamp a stale patch of room around the person, so it doesn't count
+    ratio = (f.astype(np.float32) + 1) / (b.astype(np.float32) + 1)
+    lo, hi = ratio.min(axis=2), ratio.max(axis=2)
+    lighting = (lo >= 1 - light_change) & (hi <= 1 + light_change) & (hi - lo <= 0.1)
+    near = cv2.distanceTransform((~p).view(np.uint8), cv2.DIST_L2, 3) <= band_px * scale
+    # only where the room was actually seen; a guessed fill differs from everything
+    cand = (d > level) & s & near & ~p & ~lighting
+    if not cand.any():
+        return np.zeros((h, w), bool)
+    # keep only differences connected to the person, so a pet or someone across the room isn't
+    # swallowed just for being nearby; small gaps bridge, since a blurred hand's faint edge can
+    # fall under the threshold right where it meets the arm
+    k = max(1, round(bridge_px * scale))
+    bridged = cv2.dilate(cand.view(np.uint8), np.ones((2 * k + 1, 2 * k + 1), np.uint8)) > 0
+    _, labels = cv2.connectedComponents((bridged | p).view(np.uint8), connectivity=8)
+    attached = (np.isin(labels, np.unique(labels[p])) & cand).view(np.uint8)
+    # one small pixel of slack: at reduced scale, a hand's edge would otherwise be left as a fringe
+    attached = cv2.dilate(attached, np.ones((3, 3), np.uint8))
+    up = cv2.resize(attached * 255, (w, h), interpolation=cv2.INTER_LINEAR)
+    return up > 127

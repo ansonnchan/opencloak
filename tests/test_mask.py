@@ -1,6 +1,11 @@
 import numpy as np
 
-from opencloak.core.mask import MaskHistory, drop_small_blobs, split_by_people
+from opencloak.core.mask import (
+    MaskHistory,
+    drop_small_blobs,
+    near_differences,
+    split_by_people,
+)
 
 
 def test_drops_specks_and_keeps_the_body():
@@ -85,3 +90,27 @@ def test_split_with_no_poses_leaves_everything_unassigned():
     selfie = _rect((50, 50), 10, 40, 10, 40)
     masks, rest = split_by_people(selfie, [], 0.5, max_assign_px=40)
     assert masks == [] and (rest == selfie).all()
+
+
+def bright_wall_scene():
+    plate = np.full((80, 120, 3), 200, np.uint8)
+    person = np.zeros((80, 120), bool)
+    person[20:80, 40:70] = True
+    return plate, person
+
+
+def test_room_diff_ignores_a_lighting_change_next_to_the_body():
+    # the wall beside the person brightened 17%: 35 levels, but every channel alike
+    plate, person = bright_wall_scene()
+    frame = plate.copy()
+    frame[20:80, 70:100] = 235
+    seen = np.ones((80, 120), bool)
+    assert not near_differences(frame, plate, person, seen, 30, 250).any()
+
+
+def test_room_diff_catches_a_hand_next_to_the_body():
+    plate, person = bright_wall_scene()
+    frame = plate.copy()
+    frame[30:50, 70:90] = (120, 150, 200)  # skin on a white wall: colour shifts unevenly
+    seen = np.ones((80, 120), bool)
+    assert near_differences(frame, plate, person, seen, 30, 250)[34:46, 74:86].all()

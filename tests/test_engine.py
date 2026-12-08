@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 
 from opencloak.core.config import Config
@@ -194,3 +196,49 @@ def test_people_gone_for_a_while_are_forgotten():
     e.step(frame, prob, 0.0, people)
     e.step(WALL2, np.zeros((H, W2), np.float32), 2.0, people={})
     assert e.invisible_ids == set()
+
+
+def hidden_with(extra_box, value=180, room_diff=True, bridge_px=24.0):
+    """Person invisible, plus something the segmenter missed drawn at extra_box."""
+    # learning frozen after first sight: the app needs 10 clear frames, the test config only 1
+    e = Engine((H, W), replace(CFG, bg_alpha=0.0, room_diff_bridge_px=bridge_px))
+    e.room_diff = room_diff
+    warm_up(e)
+    frame, prob = scene_with_person()
+    y0, y1, x0, x1 = extra_box
+    frame[y0:y1, x0:x1] = value
+    e.toggle()
+    e.step(frame, prob, now=0.1)
+    return e.step(frame, prob, now=0.5).frame
+
+
+def test_blurred_hand_next_to_the_body_is_hidden_too():
+    # a fast hand smears into something the segmenter doesn't call a person
+    out = hidden_with((24, 36, 50, 62))
+    assert (out[24:36, 50:62] == 50).all()
+    assert (out[20:40, 30:50] == 50).all()
+
+
+def test_differences_not_touching_the_body_stay_visible():
+    # a pet across the room is near enough to be in the band but not connected
+    # (gap bridging scaled down: 24 px would span a third of this tiny frame)
+    out = hidden_with((4, 14, 0, 12), value=200, bridge_px=4)
+    assert (out[4:14, 0:12] == 200).all()
+
+
+def test_room_diff_can_be_turned_off():
+    out = hidden_with((24, 36, 50, 62), room_diff=False)
+    assert (out[24:36, 50:62] == 180).all()
+
+
+def test_small_differences_are_ignored():
+    # sensor noise or leftover exposure mismatch next to the body stays as it is
+    out = hidden_with((24, 36, 50, 62), value=60)
+    # (the body mask's own edge reaches a pixel or two in)
+    assert (out[24:36, 53:62] == 60).all()
+
+
+def test_a_dark_sleeve_on_a_bright_wall_still_counts():
+    # much darker than the wall, not a lighting shift
+    e_out = hidden_with((24, 36, 50, 62), value=10)
+    assert (e_out[24:36, 50:62] == 50).all()
