@@ -51,18 +51,38 @@ class BackgroundModel:
         if not unseen.any():
             return bg
         if self._fill is None or self._frames_since_fill >= self.cfg.fill_every_frames:
-            self._fill = self._inpaint(bg, unseen)
+            self._fill = self._smooth_fill()
             self._frames_since_fill = 0
         np.copyto(bg, self._fill, where=unseen[..., None])
         return bg
 
-    def _inpaint(self, bg: np.ndarray, unseen: np.ndarray) -> np.ndarray:
+    def _smooth_fill(self) -> np.ndarray:
         s = self.cfg.fill_scale
-        small = cv2.resize(bg, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-        small_mask = cv2.resize(
-            unseen.astype(np.uint8) * 255,
-            (small.shape[1], small.shape[0]),
-            interpolation=cv2.INTER_NEAREST,
+        size = (max(1, round(self.w * s)), max(1, round(self.h * s)))
+        # unseen pixels are 0 in _bg, so it's already colour x weight; shrinking both together
+        # averages only known pixels (shrinking the plain image let black bleed in as a dark ring)
+        premult = cv2.resize(self._bg, size, interpolation=cv2.INTER_AREA)
+        weight = cv2.resize(self._seen.astype(np.float32), size, interpolation=cv2.INTER_AREA)
+        filled = push_pull(premult, weight)
+        return cv2.convertScaleAbs(
+            cv2.resize(filled, (self.w, self.h), interpolation=cv2.INTER_LINEAR)
         )
-        filled = cv2.inpaint(small, small_mask, self.cfg.fill_radius_px, cv2.INPAINT_TELEA)
-        return cv2.resize(filled, (self.w, self.h), interpolation=cv2.INTER_LINEAR)
+
+
+def push_pull(premult: np.ndarray, weight: np.ndarray) -> np.ndarray:
+    """Fill zero-weight holes with a smooth blend of the known pixels around them."""
+    # inpaint drags edge pixels inward in streaks; this fills big holes with a soft gradient
+    levels = [(premult, weight)]
+    while min(levels[-1][1].shape) > 2:
+        p, w = levels[-1]
+        levels.append((cv2.pyrDown(p), cv2.pyrDown(w)))
+
+    p, w = levels[-1]
+    color = p / np.maximum(w, 1e-6)[..., None]
+    for p, w in reversed(levels[:-1]):
+        up = cv2.pyrUp(color, dstsize=(w.shape[1], w.shape[0]))
+        own = p / np.maximum(w, 1e-6)[..., None]
+        # trust a pixel's own colour as much as it was actually seen
+        a = np.clip(w, 0, 1)[..., None]
+        color = own * a + up * (1 - a)
+    return color

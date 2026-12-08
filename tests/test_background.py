@@ -73,3 +73,25 @@ def test_reset_forgets_everything():
     bg.update(solid(80), no_one())
     bg.reset()
     assert bg.coverage == 0.0
+
+
+def test_fill_has_no_dark_ring_at_reduced_scale():
+    # unknown pixels are stored as black; they must not bleed into the fill when downscaled
+    bg = BackgroundModel((120, 160), Config(learn_after_frames=1, fill_scale=0.25))
+    person = np.zeros((120, 160), bool)
+    person[30:110, 50:110] = True
+    bg.update(np.full((120, 160, 3), 200, np.uint8), person)
+    hole = bg.plate()[30:110, 50:110]
+    assert hole.min() >= 190
+
+
+def test_fill_blends_between_both_sides():
+    bg = BackgroundModel((80, 120), Config(learn_after_frames=1, fill_scale=0.5))
+    frame = np.zeros((80, 120, 3), np.uint8)
+    frame[:, :60] = 200
+    frame[:, 60:] = 100
+    person = np.zeros((80, 120), bool)
+    person[:, 40:80] = True
+    bg.update(frame, person)
+    hole = bg.plate()[:, 40:80].astype(int)
+    assert hole.min() >= 95 and hole.max() <= 205

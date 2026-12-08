@@ -19,9 +19,8 @@ class Config:
     learn_after_frames: int = 10
     # EMA rate: follows slow lighting changes without smearing in noise
     bg_alpha: float = 0.05
-    # inpaint at reduced scale; it's slow at full res and blurry either way
+    # fill holes at reduced scale; the fill is a soft blur anyway
     fill_scale: float = 0.25
-    fill_radius_px: int = 3
     # refresh the fill every N frames while it's in use
     fill_every_frames: int = 15
     # fade in/out duration for vanish/reappear
