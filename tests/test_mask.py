@@ -1,6 +1,6 @@
 import numpy as np
 
-from opencloak.core.mask import MaskHistory, drop_small_blobs
+from opencloak.core.mask import MaskHistory, drop_small_blobs, split_by_people
 
 
 def test_drops_specks_and_keeps_the_body():
@@ -44,3 +44,44 @@ def test_history_does_not_modify_inputs():
     h.push(a)
     h.push(b)
     assert not a.any()
+
+
+def _rect(shape, y0, y1, x0, x1):
+    m = np.zeros(shape, bool)
+    m[y0:y1, x0:x1] = True
+    return m
+
+
+def test_split_gives_each_person_their_own_outline():
+    shape = (200, 400)
+    selfie = _rect(shape, 40, 200, 40, 140) | _rect(shape, 40, 200, 260, 360)
+    # pose masks are rougher and a bit smaller than the selfie outline
+    pose_a = _rect(shape, 60, 190, 60, 120).astype(np.float32)
+    pose_b = _rect(shape, 60, 190, 280, 340).astype(np.float32)
+    (a, b), rest = split_by_people(selfie, [pose_a, pose_b], 0.5, max_assign_px=40)
+    assert a[100, 45] and not a[100, 300]
+    assert b[100, 355] and not b[100, 100]
+    assert not rest.any()
+
+
+def test_split_leaves_far_away_blobs_unassigned():
+    shape = (200, 400)
+    selfie = _rect(shape, 40, 200, 40, 140) | _rect(shape, 40, 200, 300, 380)
+    pose_a = _rect(shape, 60, 190, 60, 120).astype(np.float32)
+    (a,), rest = split_by_people(selfie, [pose_a], 0.5, max_assign_px=40)
+    assert not a[100, 340]
+    assert rest[100, 340]
+
+
+def test_split_keeps_a_person_the_selfie_model_missed():
+    shape = (200, 400)
+    selfie = np.zeros(shape, bool)
+    pose_a = _rect(shape, 60, 190, 60, 120).astype(np.float32)
+    (a,), _ = split_by_people(selfie, [pose_a], 0.5, max_assign_px=40)
+    assert a[100, 90]
+
+
+def test_split_with_no_poses_leaves_everything_unassigned():
+    selfie = _rect((50, 50), 10, 40, 10, 40)
+    masks, rest = split_by_people(selfie, [], 0.5, max_assign_px=40)
+    assert masks == [] and (rest == selfie).all()
