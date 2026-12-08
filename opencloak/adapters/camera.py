@@ -1,0 +1,31 @@
+import cv2
+import numpy as np
+
+
+class Camera:
+    def __init__(self, index: int = 0, width: int = 1280, height: int = 720, mirror: bool = True):
+        self.mirror = mirror
+        self._cap = cv2.VideoCapture(index)
+        if not self._cap.isOpened():
+            raise RuntimeError(
+                f"can't open camera {index}. On macOS, allow camera access for your terminal "
+                "in System Settings > Privacy & Security > Camera."
+            )
+        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+
+    def read(self) -> np.ndarray | None:
+        ok, frame = self._cap.read()
+        if not ok:
+            return None
+        # mirror so moving left looks like moving left
+        return cv2.flip(frame, 1) if self.mirror else frame
+
+    def close(self) -> None:
+        self._cap.release()
+
+    def __enter__(self) -> "Camera":
+        return self
+
+    def __exit__(self, *_) -> None:
+        self.close()
