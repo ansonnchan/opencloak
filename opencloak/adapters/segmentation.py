@@ -3,7 +3,7 @@ import mediapipe as mp
 import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
-from opencloak.adapters.models import ensure_model
+from opencloak.adapters.models import ensure_model, quiet_native_logs
 
 
 class PersonSegmenter:
@@ -11,11 +11,12 @@ class PersonSegmenter:
 
     def __init__(self):
         options = vision.ImageSegmenterOptions(
-            base_options=BaseOptions(model_asset_path=str(ensure_model("selfie_segmenter"))),
+            base_options=BaseOptions(model_asset_path=str(ensure_model("selfie_segmenter.tflite"))),
             running_mode=vision.RunningMode.VIDEO,
             output_confidence_masks=True,
         )
-        self._seg = vision.ImageSegmenter.create_from_options(options)
+        with quiet_native_logs():
+            self._seg = vision.ImageSegmenter.create_from_options(options)
         self._last_ms = -1
 
     def person_prob(self, frame_bgr: np.ndarray, timestamp_ms: int) -> np.ndarray:
