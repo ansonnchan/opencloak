@@ -238,6 +238,22 @@ def test_small_differences_are_ignored():
     assert (out[24:36, 53:62] == 60).all()
 
 
+def test_arm_bands_are_hidden_and_never_learned():
+    e = Engine((H, W), CFG)
+    warm_up(e)
+    frame, prob = scene_with_person()
+    # an arm held out to the side that the segmenter dropped
+    frame[28:32, 50:75] = 200
+    arms = np.zeros((H, W), bool)
+    arms[26:34, 48:78] = True
+    e.toggle()
+    for i in range(1, 12):
+        out = e.step(frame, prob, now=i * 0.1, arms=arms).frame
+    assert (out[28:32, 52:75] == 50).all()
+    # held still the whole time, yet the room under it wasn't learned as the arm
+    assert (e.background.plate()[28:32, 52:75] == 50).all()
+
+
 def test_a_dark_sleeve_on_a_bright_wall_still_counts():
     # much darker than the wall, not a lighting shift
     e_out = hidden_with((24, 36, 50, 62), value=10)

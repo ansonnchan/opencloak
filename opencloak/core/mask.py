@@ -3,6 +3,8 @@ from collections import deque
 import cv2
 import numpy as np
 
+from opencloak.core.body import L_ARM, R_ARM, Body
+
 
 def drop_small_blobs(mask: np.ndarray, min_area_frac: float) -> np.ndarray:
     """Remove connected blobs smaller than min_area_frac of the frame."""
@@ -112,3 +114,30 @@ def near_differences(
     attached = cv2.dilate(attached, np.ones((3, 3), np.uint8))
     up = cv2.resize(attached * 255, (w, h), interpolation=cv2.INTER_LINEAR)
     return up > 127
+
+
+def arm_mask(
+    bodies: list[Body], shape: tuple[int, int], width: float, hand: float, min_visibility: float
+) -> np.ndarray:
+    """Thick bands along each arm the pose model is sure about. width and hand (radius) are in
+    shoulder widths. HxW bool."""
+    # the segmenter drops arms held out wide (it's tuned for head-and-shoulders framing), and a
+    # fast arm blurs into a smear; the pose model still knows where the arm is
+    out = np.zeros(shape, np.uint8)
+    for b in bodies:
+        sw = b.shoulder_width
+        if sw < 1:
+            continue
+        thick = max(1, round(width * sw))
+        for a, c in L_ARM + R_ARM:
+            if min(b.visibility[a], b.visibility[c]) < min_visibility:
+                continue
+            pa = tuple(int(v) for v in np.round(b.points[a]))
+            pc = tuple(int(v) for v in np.round(b.points[c]))
+            cv2.line(out, pa, pc, 1, thick, cv2.LINE_8)
+        for left in (True, False):
+            idx = [15, 17, 19] if left else [16, 18, 20]
+            if b.visibility[idx].min() >= min_visibility:
+                centre = tuple(int(v) for v in np.round(b.palm(left)))
+                cv2.circle(out, centre, max(1, round(hand * sw)), 1, -1)
+    return out.view(bool)

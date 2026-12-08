@@ -8,6 +8,7 @@ from pathlib import Path
 os.environ.setdefault("GLOG_minloglevel", "2")
 
 import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 from opencloak.adapters.camera import Camera  # noqa: E402
 from opencloak.adapters.pose import PoseDetector  # noqa: E402
@@ -18,6 +19,7 @@ from opencloak.core.capture import Phase, StartCapture  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
 from opencloak.core.config import ClapConfig, Config  # noqa: E402
 from opencloak.core.engine import Engine  # noqa: E402
+from opencloak.core.mask import arm_mask  # noqa: E402
 from opencloak.core.motion import MotionMeter  # noqa: E402
 from opencloak.core.tracking import PersonTracker  # noqa: E402
 
@@ -66,6 +68,14 @@ def main() -> None:
     per_person = args.per_person
     fps = 0.0
     engine: Engine | None = None
+    arms_on = cfg.arms
+    last_bodies: list = []
+
+    def arms_of(bodies: list, shape: tuple[int, int]):
+        if not arms_on:
+            return None
+        return arm_mask(bodies, shape, cfg.arm_width, cfg.arm_hand, cfg.arm_min_visibility)
+
     t0 = time.monotonic()
     last = t0
     # started with --debug: record palm gaps so thresholds can be tuned from real claps
@@ -95,8 +105,10 @@ def main() -> None:
             res = None
             if not per_person:
                 # everyone mode doesn't need this frame's pose to draw it (~40 vs ~30 fps)
-                res = engine.step(frame, prob, now)
+                # this frame's pose isn't in yet; last frame's arms are ~33 ms old, inside the band
+                res = engine.step(frame, prob, now, arms=arms_of(last_bodies, frame.shape[:2]))
             bodies = pose_job.result()
+            last_bodies = bodies
             ids = tracker.update(now, bodies)
 
             # in everyone mode a clap shows from the next frame; 30 ms late is invisible
@@ -130,7 +142,13 @@ def main() -> None:
             if res is None:
                 # per-person mode needs this frame's masks, so it waits for pose
                 people = {i: b.mask for b, i in zip(bodies, ids, strict=True) if b.mask is not None}
-                res = engine.step(frame, prob, now, people)
+                if arms_on:
+                    # each person's arms go with their own mask, so the right person vanishes
+                    for b, i in zip(bodies, ids, strict=True):
+                        if i in people:
+                            people[i] = np.maximum(people[i], arms_of([b], frame.shape[:2]))
+                arms = arms_of(bodies, frame.shape[:2])
+                res = engine.step(frame, prob, now, people, arms=arms)
 
             dt = now - last
             last = now
@@ -178,6 +196,7 @@ def main() -> None:
                         "per-person" if per_person else "everyone",
                         f"exposure match: {'on' if bg.match_exposure else 'off'} (E)",
                         f"room diff: {'on' if engine.room_diff else 'off'} (H)",
+                        f"pose arms: {'on' if arms_on else 'off'} (A)",
                     ],
                 )
                 gaps = [clapper.people[i].gap if i in clapper.people else None for i in ids]
@@ -205,6 +224,8 @@ def main() -> None:
                 engine.invisible_ids.clear()
             elif key == ord("d"):
                 debug = not debug
+            elif key == ord("a"):
+                arms_on = not arms_on
             elif key == ord("h"):
                 # hide what differs from the room next to you (fast hands, shadow); to compare
                 engine.room_diff = not engine.room_diff

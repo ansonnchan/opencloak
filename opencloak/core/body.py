@@ -8,6 +8,10 @@ L_WRIST, R_WRIST = 15, 16
 L_PINKY, R_PINKY = 17, 18
 L_INDEX, R_INDEX = 19, 20
 L_THUMB, R_THUMB = 21, 22
+L_ELBOW, R_ELBOW = 13, 14
+# shoulder -> elbow -> wrist, then wrist -> each finger point
+L_ARM = [(L_SHOULDER, L_ELBOW), (L_ELBOW, L_WRIST)] + [(L_WRIST, i) for i in (17, 19, 21)]
+R_ARM = [(R_SHOULDER, R_ELBOW), (R_ELBOW, R_WRIST)] + [(R_WRIST, i) for i in (18, 20, 22)]
 L_HAND = [L_WRIST, L_PINKY, L_INDEX, L_THUMB]
 R_HAND = [R_WRIST, R_PINKY, R_INDEX, R_THUMB]
 

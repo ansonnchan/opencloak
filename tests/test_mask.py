@@ -1,7 +1,9 @@
 import numpy as np
 
+from opencloak.core.body import Body
 from opencloak.core.mask import (
     MaskHistory,
+    arm_mask,
     drop_small_blobs,
     near_differences,
     split_by_people,
@@ -90,6 +92,31 @@ def test_split_with_no_poses_leaves_everything_unassigned():
     selfie = _rect((50, 50), 10, 40, 10, 40)
     masks, rest = split_by_people(selfie, [], 0.5, max_assign_px=40)
     assert masks == [] and (rest == selfie).all()
+
+
+def arm_body(vis: float = 1.0) -> Body:
+    """Shoulders 100 px apart at y=50, left arm straight out to the left."""
+    p = np.zeros((33, 2), np.float32)
+    p[11], p[12] = (150, 50), (250, 50)
+    p[13], p[15] = (90, 50), (30, 50)
+    p[17] = p[19] = p[21] = (20, 50)
+    p[14] = p[16] = p[18] = p[20] = p[22] = (250, 50)
+    v = np.full(33, vis, np.float32)
+    v[[14, 16, 18, 20, 22]] = 0.0  # right arm not visible
+    return Body(p, v)
+
+
+def test_arm_mask_follows_a_visible_arm():
+    m = arm_mask([arm_body()], (100, 300), width=0.2, hand=0.15, min_visibility=0.5)
+    # along the arm, a band ~0.2 shoulder widths (20 px) thick
+    assert m[50, 30:150].all()
+    assert m[41, 60] and not m[35, 60]
+    # the hidden right arm is skipped
+    assert not m[50, 260:].any()
+
+
+def test_arm_mask_skips_arms_the_model_is_guessing():
+    assert not arm_mask([arm_body(vis=0.2)], (100, 300), 0.2, 0.15, 0.5).any()
 
 
 def bright_wall_scene():

@@ -51,6 +51,15 @@ class Config:
     room_diff_bridge_px: float = 24
     # ...but not a lighting change: every channel scaled alike, by at most this much
     room_diff_light_change: float = 0.25
+    # add arm bands from the pose model to the person mask
+    arms: bool = True
+    # band thickness along each arm, in shoulder widths (a forearm is ~0.2; extra covers the
+    # one-frame-old pose used in everyone mode)
+    arm_width: float = 0.35
+    # radius of the hand disc around each palm, in shoulder widths
+    arm_hand: float = 0.3
+    # skip arm segments the pose model is guessing (out of frame, hidden)
+    arm_min_visibility: float = 0.5
     # fade in/out duration for vanish/reappear
     transition_s: float = 0.3
     # below this coverage, hint the user to move around
