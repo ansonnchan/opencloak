@@ -72,6 +72,13 @@ class Config:
     motion_frac: float = 0.003
     # how long "got it" stays up
     capture_done_s: float = 2.0
+    # recordings play at this fixed rate; frames are repeated or skipped to keep real time
+    record_fps: float = 30
+    # the GIF beside each recording: small, so it's shareable
+    gif_width: int = 480
+    gif_fps: float = 15
+    # GIFs balloon fast (~1 MB/s); only the start of a long recording goes in
+    gif_max_s: float = 15
 
 
 DEFAULT = Config()

@@ -102,3 +102,11 @@ def draw_capture(img: np.ndarray, title: str, sub: str) -> None:
     big = 1.4
     _text(img, title, ((w - _width(title, big)) // 2, h // 2 - 10), big)
     _text(img, sub, ((w - _width(sub)) // 2, h // 2 + 30))
+
+
+def draw_recording(img: np.ndarray, seconds: float) -> None:
+    w = img.shape[1]
+    label = f"REC {int(seconds) // 60}:{int(seconds) % 60:02d}"
+    x = (w - _width(label) - 26) // 2
+    cv2.circle(img, (x + 8, PAD + 14), 8, (0, 0, 230), -1, cv2.LINE_AA)
+    _text(img, label, (x + 26, PAD + 20))

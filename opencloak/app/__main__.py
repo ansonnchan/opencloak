@@ -13,7 +13,14 @@ import numpy as np  # noqa: E402
 from opencloak.adapters.camera import Camera  # noqa: E402
 from opencloak.adapters.pose import PoseDetector  # noqa: E402
 from opencloak.adapters.segmentation import PersonSegmenter  # noqa: E402
-from opencloak.app.hud import draw_bodies, draw_capture, draw_debug, draw_hints  # noqa: E402
+from opencloak.app.hud import (  # noqa: E402
+    draw_bodies,
+    draw_capture,
+    draw_debug,
+    draw_hints,
+    draw_recording,
+)
+from opencloak.app.record import Recorder  # noqa: E402
 from opencloak.app.trace import ClapTrace  # noqa: E402
 from opencloak.core.capture import Phase, StartCapture  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
@@ -84,6 +91,7 @@ def main() -> None:
     motion = MotionMeter(cfg)
     if args.no_capture:
         capture.skip(t0)
+    recorder = Recorder(OUTPUT, cfg.record_fps, cfg.gif_width, cfg.gif_fps, cfg.gif_max_s)
 
     with Camera(args.camera, args.width, args.height, mirror=not args.no_mirror) as cam:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -155,6 +163,8 @@ def main() -> None:
             if dt > 0:
                 fps = 0.9 * fps + 0.1 * (1 / dt) if fps else 1 / dt
 
+            # before any HUD is drawn on it
+            recorder.add(res.frame, now)
             view = res.frame.copy() if res.frame is frame else res.frame
             phase = capture.phase
             if phase is not Phase.DONE:
@@ -201,6 +211,8 @@ def main() -> None:
                 )
                 gaps = [clapper.people[i].gap if i in clapper.people else None for i in ids]
                 draw_bodies(view, bodies, ids, gaps, res.invisible_ids, clap_cfg.meet_max)
+            if recorder.recording:
+                draw_recording(view, now - recorder.started)
             cv2.imshow(WINDOW, view)
 
             key = cv2.waitKey(1) & 0xFF
@@ -237,6 +249,11 @@ def main() -> None:
                 # don't carry hidden people across modes; start each mode visible
                 engine.invisible = False
                 engine.invisible_ids.clear()
+            elif key == ord("v"):
+                if recorder.recording:
+                    recorder.stop()
+                else:
+                    recorder.start(time.monotonic(), frame.shape[:2])
             elif key == ord("s"):
                 OUTPUT.mkdir(exist_ok=True)
                 path = OUTPUT / f"opencloak-{time.strftime('%Y%m%d-%H%M%S')}.png"
@@ -246,6 +263,8 @@ def main() -> None:
             if cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
                 break
 
+    recorder.stop()
+    recorder.wait()
     pool.shutdown()
     if trace:
         trace.close()
