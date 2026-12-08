@@ -51,8 +51,9 @@ class ClapConfig:
     # distances are in shoulder widths, so how far you sit from the camera doesn't matter
     # the palm gap must shrink by at least this much (natural claps start ~0.5-0.8 apart)...
     min_drop: float = 0.5
-    # ...ending this close (palm centres; motion blur keeps them from reading as 0)...
-    meet_max: float = 0.45
+    # ...ending with the closest hand points this close: touching, give or take landmark jitter
+    # (the pose model's hand points sit inside the hand, so it never reads exactly 0)...
+    meet_max: float = 0.15
     # ...closing at least this fast (shoulder widths / s); rubbing or slowly joining hands is slower
     min_speed: float = 3.0
     # how far back to look for the widest point before the hands met

@@ -1,6 +1,6 @@
 import numpy as np
 
-from opencloak.core.body import L_INDEX, L_PINKY, L_SHOULDER, L_WRIST, R_SHOULDER, Body
+from opencloak.core.body import L_HAND, L_SHOULDER, L_THUMB, R_HAND, R_SHOULDER, R_WRIST, Body
 from opencloak.core.clap import ClapDetector, ClapMode
 from opencloak.core.tracking import PersonTracker
 
@@ -33,9 +33,9 @@ def body(x: float, gap: float, vis: float = 1.0, dy: float = 0.0) -> Body:
     p[R_SHOULDER] = (x + SW / 2, 300)
     left = np.array([x - gap * SW / 2, 500 - dy * SW / 2])
     right = np.array([x + gap * SW / 2, 500 + dy * SW / 2])
-    for i, c in ((L_WRIST, left), (L_PINKY, left), (L_INDEX, left)):
-        p[i] = c
-    for i in (16, 18, 20):
+    for i in L_HAND:
+        p[i] = left
+    for i in R_HAND:
         p[i] = right
     v = np.full(33, vis)
     return Body(p, v)
@@ -133,9 +133,15 @@ def test_two_people_clapping_together_both_count():
 
 
 def test_a_small_natural_clap_counts():
-    # starts under a shoulder width apart, palms read as 0.4 at contact (motion blur)
-    frames = [[0.9]] * 10 + [[0.65], [0.4]] + [[0.4]] * 2 + [[0.8]] * 10
+    # starts under a shoulder width apart; landmark jitter reads touching hands as ~0.1
+    frames = [[0.9]] * 10 + [[0.5], [0.1]] + [[0.1]] * 2 + [[0.8]] * 10
     assert len(run(Det(), frames)) == 1
+
+
+def test_hands_that_stop_short_of_touching_are_not_a_clap():
+    # fast and from far apart, but the hands never actually meet
+    frames = [[1.2]] * 10 + [[0.8], [0.4]] + [[0.35]] * 4 + [[1.0]] * 10
+    assert run(Det(), frames) == []
 
 
 def test_fidgeting_near_each_other_is_not_a_clap():
@@ -148,14 +154,14 @@ def test_a_clap_seen_in_only_two_frames_counts():
     # camera at 15 fps in dim light: apart, then together, nothing in between
     det = Det()
     claps = []
-    for i, g in enumerate([1.0] * 5 + [0.2] * 3 + [1.0] * 5):
+    for i, g in enumerate([1.0] * 5 + [0.1] * 3 + [1.0] * 5):
         claps += det.update(i / 15, [body(640, g)])
     assert len(claps) == 1
 
 
 def test_crossing_arms_is_not_a_clap():
     # palms close fast, pass each other, and end up on the opposite sides
-    frames = [[1.5]] * 10 + [[1.0], [0.5], [0.2], [-0.2], [-0.6], [-0.9]] + [[-1.0]] * 10
+    frames = [[1.5]] * 10 + [[1.0], [0.5], [0.1], [-0.1], [-0.5], [-0.9]] + [[-1.0]] * 10
     det = Det()
     assert run(det, frames) == []
     assert "crossed" in det.last_rejected
@@ -175,7 +181,11 @@ def test_palms_meeting_at_different_heights_is_not_a_clap():
     det = Det()
     claps = []
     for i, (g, dy) in enumerate([(1.5, 0.0)] * 10 + [(0.0, 0.43)] * 10):
-        claps += det.update(i / FPS, [body(640, g, dy=dy)])
+        b = body(640, g, dy=dy)
+        if dy:
+            # one hand's fingertips rest on the other wrist, so the hands do touch
+            b.points[L_THUMB] = b.points[R_WRIST]
+        claps += det.update(i / FPS, [b])
     assert claps == []
     assert "heights" in det.last_rejected
 

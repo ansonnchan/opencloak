@@ -7,6 +7,9 @@ L_SHOULDER, R_SHOULDER = 11, 12
 L_WRIST, R_WRIST = 15, 16
 L_PINKY, R_PINKY = 17, 18
 L_INDEX, R_INDEX = 19, 20
+L_THUMB, R_THUMB = 21, 22
+L_HAND = [L_WRIST, L_PINKY, L_INDEX, L_THUMB]
+R_HAND = [R_WRIST, R_PINKY, R_INDEX, R_THUMB]
 
 
 @dataclass
@@ -31,10 +34,15 @@ class Body:
         idx = (L_WRIST, L_PINKY, L_INDEX) if left else (R_WRIST, R_PINKY, R_INDEX)
         return self.points[list(idx)].mean(axis=0)
 
+    def hand_offsets(self) -> np.ndarray:
+        """(16, 2): every left-hand point minus every right-hand point, in shoulder widths."""
+        d = self.points[L_HAND][:, None] - self.points[R_HAND][None]
+        return d.reshape(-1, 2) / max(self.shoulder_width, 1e-6)
+
     def hand_gap(self) -> float:
-        """Distance between the two palms, in shoulder widths."""
-        gap = np.linalg.norm(self.palm(True) - self.palm(False))
-        return float(gap / max(self.shoulder_width, 1e-6))
+        """Distance between the closest parts of the two hands, in shoulder widths."""
+        # palm centres sit inside the hands and stay ~0.1-0.4 apart even when touching
+        return float(np.linalg.norm(self.hand_offsets(), axis=1).min())
 
     def hand_side(self) -> float:
         """Signed sideways offset of the left palm from the right, in shoulder widths.
