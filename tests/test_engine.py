@@ -302,3 +302,26 @@ def test_shadows_can_be_turned_off():
     e.toggle()
     e.step(frame, prob, now=0.1)
     assert (e.step(frame, prob, now=0.5).frame[20:40, 50:62] == 40).all()
+
+
+def run_noisy_scene(grain: bool) -> np.ndarray:
+    rng = np.random.default_rng(2)
+    e = Engine((H, W), replace(CFG, bg_alpha=0.05, grain_every_frames=1))
+    e.grain = grain
+
+    def noisy(img):
+        return (img + rng.normal(0, 4, img.shape)).clip(0, 255).astype(np.uint8)
+
+    for i in range(30):
+        e.step(noisy(WALL), np.zeros((H, W), np.float32), now=i * 0.01)
+    frame, prob = scene_with_person()
+    e.toggle()
+    for i in range(10):
+        out = e.step(noisy(frame), prob, now=1 + i * 0.1).frame
+    return out[22:38, 32:48].astype(float)
+
+
+def test_the_room_behind_someone_gets_the_live_grain():
+    # without grain the learned room is an average, much smoother than the live picture
+    assert run_noisy_scene(grain=False).std() < 2
+    assert run_noisy_scene(grain=True).std() > 3

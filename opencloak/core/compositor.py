@@ -27,6 +27,38 @@ def blend(frame: np.ndarray, plate: np.ndarray, alpha: np.ndarray) -> np.ndarray
     return cv2.blendLinear(plate, frame, alpha, 1.0 - alpha)
 
 
+class Grain:
+    """Unit sensor-like noise, made once; each frame takes a random crop of it."""
+
+    SLACK = 64
+
+    def __init__(self, shape: tuple[int, int], seed: int = 0):
+        h, w = shape[0] + self.SLACK, shape[1] + self.SLACK
+        rng = np.random.default_rng(seed)
+        # mostly shared across channels, like a webcam's (its denoiser kills most colour noise)
+        luma = rng.standard_normal((h, w, 1), np.float32)
+        chroma = rng.standard_normal((h, w, 3), np.float32)
+        n = np.sqrt(0.7) * luma + np.sqrt(0.3) * chroma
+        # demosaicing blurs real noise a little; blur, then back to unit std dev
+        n = cv2.GaussianBlur(n, (3, 3), 0.7)
+        self._bank = (n / n.std()).astype(np.float32)
+        self._rng = rng
+
+    def apply(self, img: np.ndarray, sigma: float, where: np.ndarray) -> np.ndarray:
+        """img with noise of std dev sigma added inside the bounding box of where (HxW bool)."""
+        if sigma <= 0:
+            return img
+        x, y, w, h = cv2.boundingRect(where.view(np.uint8))
+        if w == 0:
+            return img
+        ox, oy = self._rng.integers(0, self.SLACK, 2)
+        noise = self._bank[oy + y : oy + y + h, ox + x : ox + x + w]
+        out = img.copy()
+        roi = img[y : y + h, x : x + w].astype(np.float32)
+        out[y : y + h, x : x + w] = cv2.convertScaleAbs(cv2.scaleAdd(noise, sigma, roi))
+        return out
+
+
 def shimmer(
     img: np.ndarray, weight: np.ndarray, strength: float, t: float, amp_px: float
 ) -> np.ndarray:

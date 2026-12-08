@@ -191,3 +191,21 @@ def test_a_shadow_next_to_someone_is_not_learned():
     for _ in range(5):
         bg.update(frame, no_one())
     assert bg.plate()[20, 24, 0] < 200
+
+
+def test_measures_the_live_sensor_noise():
+    rng = np.random.default_rng(1)
+    bg = BackgroundModel(
+        (80, 120), Config(learn_after_frames=1, bg_alpha=0.05, grain_every_frames=1)
+    )
+    for _ in range(40):
+        noisy = 120 + rng.normal(0, 4, (80, 120, 3))
+        bg.update(noisy.clip(0, 255).astype(np.uint8), np.zeros((80, 120), bool))
+    assert 3.4 <= bg.noise <= 4.6
+
+
+def test_a_clean_picture_has_no_noise():
+    bg = BackgroundModel((80, 120), Config(learn_after_frames=1, grain_every_frames=1))
+    for _ in range(5):
+        bg.update(np.full((80, 120, 3), 120, np.uint8), np.zeros((80, 120), bool))
+    assert bg.noise == 0

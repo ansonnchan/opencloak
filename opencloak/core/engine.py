@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from opencloak.core.background import BackgroundModel
-from opencloak.core.compositor import blend, distance_to, grow, shimmer, soft_alpha
+from opencloak.core.compositor import Grain, blend, distance_to, grow, shimmer, soft_alpha
 from opencloak.core.config import DEFAULT, Config
 from opencloak.core.mask import (
     MaskHistory,
@@ -53,6 +53,8 @@ class Engine:
         self._last_t: float | None = None
         self.room_diff = cfg.room_diff
         self.shimmer = cfg.shimmer
+        self.grain = cfg.grain_match
+        self._grain = Grain(shape)
         self.shadows = cfg.shadows
         self._shadow_rule = ShadowRule(
             cfg.shadow_min_drop, cfg.shadow_max_drop, cfg.shadow_max_spread, cfg.shadow_min_level
@@ -144,7 +146,12 @@ class Engine:
         out = frame
         # nothing learned yet means nothing to show through; stay visible
         if alpha is not None and self.background.coverage > 0:
-            out = blend(frame, self.background.plate() if plate is None else plate, alpha)
+            if plate is None:
+                plate = self.background.plate()
+            if self.grain:
+                sigma = min(self.background.noise, cfg.grain_max_sigma)
+                plate = self._grain.apply(plate, sigma, alpha > 0)
+            out = blend(frame, plate, alpha)
             out = self._shimmer(out, alpha, now)
         else:
             alpha = None

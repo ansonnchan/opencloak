@@ -208,6 +208,7 @@ def main() -> None:
                         f"room diff: {'on' if engine.room_diff else 'off'} (H)",
                         f"pose arms: {'on' if arms_on else 'off'} (A)",
                         f"shadows hidden: {'on' if engine.shadows else 'off'} (O)",
+                        f"grain: {'on' if engine.grain else 'off'} (G), noise {bg.noise:.1f}",
                     ],
                 )
                 gaps = [clapper.people[i].gap if i in clapper.people else None for i in ids]
@@ -242,6 +243,8 @@ def main() -> None:
             elif key == ord("h"):
                 # hide what differs from the room next to you (fast hands, shadow); to compare
                 engine.room_diff = not engine.room_diff
+            elif key == ord("g"):
+                engine.grain = not engine.grain
             elif key == ord("o"):
                 engine.shadows = not engine.shadows
             elif key == ord("e"):

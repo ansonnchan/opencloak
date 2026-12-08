@@ -39,6 +39,13 @@ class Config:
     exposure_rekey_frames: int = 30
     # never correct the background by more than this (a bad estimate stays a small error)
     exposure_max_change: float = 0.25
+    # add sensor noise to the room behind someone: it's an average of many frames, so it's
+    # smoother than the live picture and the cut-out shows as a clean patch
+    grain_match: bool = True
+    # measure the live noise every this many frames (it changes with light, not per frame)
+    grain_every_frames: int = 10
+    # never add more than this (0-255 std dev); a busy scene can inflate the estimate
+    grain_max_sigma: float = 8.0
     # also hide what clearly differs from the captured room right next to someone: blurred
     # fast hands, hair the segmenter misses, their shadow
     room_diff: bool = True

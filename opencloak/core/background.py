@@ -23,6 +23,9 @@ class BackgroundModel:
         self._fill: np.ndarray | None = None
         self._frames_since_fill = 0
         self._exposure = ExposureTracker((self.h, self.w), self.cfg)
+        # live sensor noise (std dev, 0-255), for grain matching
+        self.noise = 0.0
+        self._frames_since_noise = 0
 
     @property
     def coverage(self) -> float:
@@ -62,8 +65,24 @@ class BackgroundModel:
         np.copyto(self._bg, frame, where=new[..., None])
         cv2.accumulateWeighted(frame, self._bg, self.cfg.bg_alpha, mask=old)
         self._exposure.update(frame, person, new, old.view(bool))
+        self._frames_since_noise += 1
+        if self._frames_since_noise >= self.cfg.grain_every_frames:
+            self._measure_noise(frame, old)
+            self._frames_since_noise = 0
         self._seen[new] = 1
         self._frames_since_fill += 1
+
+    def _measure_noise(self, frame: np.ndarray, learned: np.ndarray) -> None:
+        # every 8th pixel, unscaled: shrinking would average the noise away
+        f = frame[::8, ::8].astype(np.float32)
+        ok = learned[::8, ::8] > 0
+        if ok.sum() < 50:
+            return
+        d = (f - self._bg[::8, ::8])[ok]
+        # MAD, not std: edges and leftover motion are outliers, the noise is the bulk
+        d -= np.median(d, axis=0)
+        sigma = float(1.4826 * np.median(np.abs(d)))
+        self.noise = sigma if self.noise == 0 else 0.7 * self.noise + 0.3 * sigma
 
     def _shadows(self, frame: np.ndarray, near: np.ndarray, rule: ShadowRule) -> np.ndarray:
         # a quarter scale is plenty for soft shadows, and ~10x cheaper

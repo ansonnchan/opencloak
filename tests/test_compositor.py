@@ -1,6 +1,6 @@
 import numpy as np
 
-from opencloak.core.compositor import blend, distance_to, grow, shimmer, soft_alpha
+from opencloak.core.compositor import Grain, blend, distance_to, grow, shimmer, soft_alpha
 
 
 def test_grow_expands_the_mask():
@@ -56,3 +56,18 @@ def test_no_shimmer_at_zero_strength():
     img = stripes()
     out = shimmer(img, np.ones((40, 60), np.float32), strength=0.0, t=0.3, amp_px=3)
     assert (out == img).all()
+
+
+def test_grain_adds_noise_of_the_asked_strength_only_where_asked():
+    img = np.full((100, 100, 3), 120, np.uint8)
+    where = np.zeros((100, 100), bool)
+    where[20:80, 20:80] = True
+    out = Grain((100, 100)).apply(img, 5.0, where)
+    inside = out[20:80, 20:80].astype(float)
+    assert 4.3 <= inside.std() <= 5.7
+    assert (out[:20] == 120).all() and (out[:, 85:] == 120).all()
+
+
+def test_no_grain_at_zero_sigma():
+    img = np.full((50, 50, 3), 120, np.uint8)
+    assert Grain((50, 50)).apply(img, 0.0, np.ones((50, 50), bool)) is img
