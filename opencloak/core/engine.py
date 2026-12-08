@@ -4,7 +4,7 @@ import cv2
 import numpy as np
 
 from opencloak.core.background import BackgroundModel
-from opencloak.core.compositor import blend, distance_to, grow, soft_alpha
+from opencloak.core.compositor import blend, distance_to, grow, shimmer, soft_alpha
 from opencloak.core.config import DEFAULT, Config
 from opencloak.core.mask import MaskHistory, drop_small_blobs, near_differences, split_by_people
 
@@ -46,6 +46,7 @@ class Engine:
         self._progress: dict[int | None, float] = {}
         self._last_t: float | None = None
         self.room_diff = cfg.room_diff
+        self.shimmer = cfg.shimmer
 
     def toggle(self, person_id: int | None = EVERYONE) -> None:
         if person_id is EVERYONE:
@@ -128,6 +129,7 @@ class Engine:
         # nothing learned yet means nothing to show through; stay visible
         if alpha is not None and self.background.coverage > 0:
             out = blend(frame, self.background.plate() if plate is None else plate, alpha)
+            out = self._shimmer(out, alpha, now)
         else:
             alpha = None
 
@@ -141,6 +143,18 @@ class Engine:
             present,
             cv2.countNonZero(person.view(np.uint8)) / person.size,
         )
+
+    def _shimmer(self, img: np.ndarray, alpha: np.ndarray, now: float) -> np.ndarray:
+        if not self.shimmer:
+            return img
+        # 0 at either end of the fade, 1 halfway
+        strength = max((4 * p * (1 - p) for p in self._progress.values()), default=0.0)
+        if strength <= 0:
+            return img
+        # alpha already carries the fade; boost it so the whole body ripples, not just a ghost
+        weight = cv2.min(alpha * 2.5, 1.0)
+        amp = self.cfg.shimmer_px * img.shape[0] / 720
+        return shimmer(img, weight, strength, now, amp)
 
     def _everyone_alpha(self, dist: np.ndarray) -> np.ndarray | None:
         p = self._progress.get(EVERYONE, 0.0)

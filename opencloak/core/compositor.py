@@ -25,3 +25,27 @@ def soft_alpha(dist: np.ndarray, grow_px: float, feather_px: float) -> np.ndarra
 def blend(frame: np.ndarray, plate: np.ndarray, alpha: np.ndarray) -> np.ndarray:
     """alpha=1 shows the plate, alpha=0 shows the frame."""
     return cv2.blendLinear(plate, frame, alpha, 1.0 - alpha)
+
+
+def shimmer(
+    img: np.ndarray, weight: np.ndarray, strength: float, t: float, amp_px: float
+) -> np.ndarray:
+    """Heat-haze ripple where weight > 0, so vanishing reads as an effect, not a crossfade.
+    weight: HxW float 0-1. strength: 0-1 over the transition."""
+    if strength <= 0 or amp_px <= 0:
+        return img
+    x, y, w, h = cv2.boundingRect((weight > 0).view(np.uint8))
+    if w == 0:
+        return img
+    # a few pixels of slack so the ripple can pull in pixels from just outside the mask
+    pad = int(np.ceil(amp_px)) + 1
+    x0, y0 = max(0, x - pad), max(0, y - pad)
+    x1, y1 = min(img.shape[1], x + w + pad), min(img.shape[0], y + h + pad)
+    ys, xs = np.mgrid[y0:y1, x0:x1].astype(np.float32)
+    # two waves rising at different speeds; the slight slant keeps it from looking like stripes
+    wave = np.sin(ys * 0.16 + xs * 0.03 - t * 14) + 0.5 * np.sin(ys * 0.37 - xs * 0.05 - t * 23)
+    dx = wave * (amp_px * strength / 1.5) * weight[y0:y1, x0:x1]
+    out = img.copy()
+    # remap reads from the whole image, so the crop's map stays in full-image coordinates
+    out[y0:y1, x0:x1] = cv2.remap(img, xs + dx, ys, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
+    return out

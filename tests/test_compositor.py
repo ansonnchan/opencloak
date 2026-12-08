@@ -1,6 +1,6 @@
 import numpy as np
 
-from opencloak.core.compositor import blend, distance_to, grow, soft_alpha
+from opencloak.core.compositor import blend, distance_to, grow, shimmer, soft_alpha
 
 
 def test_grow_expands_the_mask():
@@ -35,3 +35,24 @@ def test_blend_picks_plate_or_frame():
     assert (blend(frame, plate, ones) == 200).all()
     assert (blend(frame, plate, ones * 0) == 10).all()
     assert (blend(frame, plate, ones * 0.5) == 105).all()
+
+
+def stripes() -> np.ndarray:
+    img = np.zeros((40, 60, 3), np.uint8)
+    img[:, ::4] = 255  # vertical lines, so a sideways shift shows
+    return img
+
+
+def test_shimmer_moves_pixels_only_inside_the_weight():
+    img = stripes()
+    weight = np.zeros((40, 60), np.float32)
+    weight[10:30, 20:40] = 1.0
+    out = shimmer(img, weight, strength=1.0, t=0.3, amp_px=3)
+    assert (out[10:30, 20:40] != img[10:30, 20:40]).any()
+    assert (out[:, :15] == img[:, :15]).all() and (out[:, 45:] == img[:, 45:]).all()
+
+
+def test_no_shimmer_at_zero_strength():
+    img = stripes()
+    out = shimmer(img, np.ones((40, 60), np.float32), strength=0.0, t=0.3, amp_px=3)
+    assert (out == img).all()

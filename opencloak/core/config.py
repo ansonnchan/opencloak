@@ -62,6 +62,10 @@ class Config:
     arm_min_visibility: float = 0.5
     # fade in/out duration for vanish/reappear
     transition_s: float = 0.3
+    # heat-haze ripple during the fade, strongest halfway through
+    shimmer: bool = True
+    # how far the ripple shifts pixels sideways at its peak, at 720p (scales with height)
+    shimmer_px: float = 6.0
     # below this coverage, hint the user to move around
     low_coverage: float = 0.85
     # start-up capture: the room must stay empty and still this long; restarts if not

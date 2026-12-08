@@ -258,3 +258,31 @@ def test_a_dark_sleeve_on_a_bright_wall_still_counts():
     # much darker than the wall, not a lighting shift
     e_out = hidden_with((24, 36, 50, 62), value=10)
     assert (e_out[24:36, 50:62] == 50).all()
+
+
+def striped_wall_scene():
+    wall = WALL.copy()
+    wall[:, ::4] = 120  # texture, so a ripple is visible
+    e = Engine((H, W), replace(CFG, shimmer_px=6.0))
+    e.step(wall, np.zeros((H, W), np.float32), now=0.0)
+    frame, prob = wall.copy(), np.zeros((H, W), np.float32)
+    frame[20:40, 30:50] = 230
+    prob[20:40, 30:50] = 1.0
+    return e, wall, frame, prob
+
+
+def test_shimmer_ripples_mid_fade_and_settles_after():
+    e, wall, frame, prob = striped_wall_scene()
+    e.toggle()
+    e.step(frame, prob, now=0.0)
+    mid = e.step(frame, prob, now=0.15).frame
+    e.shimmer = False
+    e2, *_ = striped_wall_scene()
+    e2.shimmer = False
+    e2.toggle()
+    e2.step(frame, prob, now=0.0)
+    plain = e2.step(frame, prob, now=0.15).frame
+    assert (mid[20:40, 30:50] != plain[20:40, 30:50]).any()
+    # once fully gone, no ripple: just the wall
+    e.shimmer = True
+    assert (e.step(frame, prob, now=0.5).frame[20:40, 30:50] == wall[20:40, 30:50]).all()
