@@ -1,6 +1,8 @@
 import cv2
 import numpy as np
 
+from opencloak.core.body import L_SHOULDER, R_SHOULDER, Body
+
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 PAD = 16
 
@@ -18,15 +20,30 @@ def _width(text: str, scale: float = 0.6) -> int:
     return cv2.getTextSize(text, FONT, scale, 2)[0][0]
 
 
-def draw_hints(img: np.ndarray, invisible: bool, low_coverage: bool) -> None:
+def draw_hints(img: np.ndarray, invisible: bool, clap: bool, notice: str | None = None) -> None:
     h, w = img.shape[:2]
-    left = "Space: reappear" if invisible else "Space: vanish"
+    trigger = "Clap or Space" if clap else "Space"
+    left = f"{trigger}: {'reappear' if invisible else 'vanish'}"
     right = "R: reset background"
     _text(img, left, (PAD, h - PAD))
     _text(img, right, (w - PAD - _width(right), h - PAD))
-    if low_coverage:
-        hint = "Move around a bit to reveal the background"
-        _text(img, hint, ((w - _width(hint)) // 2, h - PAD))
+    if notice:
+        _text(img, notice, ((w - _width(notice)) // 2, h - PAD))
+
+
+def draw_bodies(img: np.ndarray, bodies: list[Body], gaps: list[float], meet_max: float) -> None:
+    """Shoulders, palms and the palm gap the clap detector is watching."""
+    for b, gap in zip(bodies, gaps, strict=True):
+        ls, rs = (tuple(int(v) for v in b.points[i]) for i in (L_SHOULDER, R_SHOULDER))
+        cv2.line(img, ls, rs, (200, 200, 200), 2, cv2.LINE_AA)
+        lp, rp = (tuple(int(v) for v in b.palm(left)) for left in (True, False))
+        # green once the palms are close enough to count as touching
+        color = (0, 220, 0) if gap <= meet_max else (0, 160, 255)
+        cv2.line(img, lp, rp, color, 2, cv2.LINE_AA)
+        for p in (lp, rp):
+            cv2.circle(img, p, 9, color, -1, cv2.LINE_AA)
+        mid = ((lp[0] + rp[0]) // 2 - 30, (lp[1] + rp[1]) // 2 - 14)
+        _text(img, f"gap {gap:.2f}", mid, 0.5)
 
 
 def _thumb(img: np.ndarray, view: np.ndarray, slot: int, label: str) -> None:
@@ -41,10 +58,18 @@ def _thumb(img: np.ndarray, view: np.ndarray, slot: int, label: str) -> None:
 
 
 def draw_debug(
-    img: np.ndarray, fps: float, coverage: float, alpha: np.ndarray | None, seen: np.ndarray
+    img: np.ndarray,
+    fps: float,
+    coverage: float,
+    alpha: np.ndarray | None,
+    seen: np.ndarray,
+    extra: list[str] = (),
 ) -> None:
-    for i, line in enumerate([f"fps {fps:.0f}", f"background {coverage:.0%}"]):
+    lines = [f"fps {fps:.0f}", f"background {coverage:.0%}"]
+    for i, line in enumerate(lines):
         _text(img, line, (PAD, PAD + 20 + i * 26))
+    for i, line in enumerate(extra):
+        _text(img, line, (PAD, PAD + 20 + (len(lines) + i) * 26), 0.5)
     _thumb(img, seen.astype(np.uint8) * 255, 0, "seen")
     if alpha is not None:
         _thumb(img, (alpha * 255).astype(np.uint8), 1, "mask")
