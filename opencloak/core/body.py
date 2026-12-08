@@ -1,0 +1,52 @@
+from dataclasses import dataclass
+
+import numpy as np
+
+# MediaPipe pose landmark indices
+L_SHOULDER, R_SHOULDER = 11, 12
+L_WRIST, R_WRIST = 15, 16
+L_PINKY, R_PINKY = 17, 18
+L_INDEX, R_INDEX = 19, 20
+
+
+@dataclass
+class Body:
+    """One person's pose: 33 landmarks in pixels, plus how sure the model is of each."""
+
+    points: np.ndarray  # (33, 2)
+    visibility: np.ndarray  # (33,)
+
+    @property
+    def shoulder_mid(self) -> np.ndarray:
+        return (self.points[L_SHOULDER] + self.points[R_SHOULDER]) / 2
+
+    @property
+    def shoulder_width(self) -> float:
+        return float(np.linalg.norm(self.points[L_SHOULDER] - self.points[R_SHOULDER]))
+
+    def palm(self, left: bool) -> np.ndarray:
+        # wrist alone sits behind the palm; averaging with knuckles lands where hands touch
+        idx = (L_WRIST, L_PINKY, L_INDEX) if left else (R_WRIST, R_PINKY, R_INDEX)
+        return self.points[list(idx)].mean(axis=0)
+
+    def hand_gap(self) -> float:
+        """Distance between the two palms, in shoulder widths."""
+        gap = np.linalg.norm(self.palm(True) - self.palm(False))
+        return float(gap / max(self.shoulder_width, 1e-6))
+
+    def hand_side(self) -> float:
+        """Signed sideways offset of the left palm from the right, in shoulder widths.
+
+        Its sign flips when the hands pass each other (crossing arms); palms that clap stop
+        at contact and keep it.
+        """
+        dx = self.palm(True)[0] - self.palm(False)[0]
+        return float(dx / max(self.shoulder_width, 1e-6))
+
+    def hand_height_diff(self) -> float:
+        """Vertical distance between the palms, in shoulder widths."""
+        dy = abs(self.palm(True)[1] - self.palm(False)[1])
+        return float(dy / max(self.shoulder_width, 1e-6))
+
+    def shoulders_visible(self, min_visibility: float) -> bool:
+        return bool(self.visibility[[L_SHOULDER, R_SHOULDER]].min() >= min_visibility)
