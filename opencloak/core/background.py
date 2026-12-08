@@ -18,6 +18,7 @@ class BackgroundModel:
         self._bg = np.zeros((self.h, self.w, 3), np.float32)
         self._seen = np.zeros((self.h, self.w), np.uint8)
         self._clear_streak = np.zeros((self.h, self.w), np.uint8)
+        self._prev_frame: np.ndarray | None = None
         self._fill: np.ndarray | None = None
         self._frames_since_fill = 0
         self._exposure = ExposureTracker((self.h, self.w), self.cfg)
@@ -33,6 +34,12 @@ class BackgroundModel:
     def update(self, frame: np.ndarray, person: np.ndarray) -> None:
         """frame: HxWx3 uint8. person: HxW bool, True where someone might be."""
         clear = ~person
+        if self._prev_frame is not None:
+            # only learn what's holding still: a blurred hand the segmenter missed, or a pet,
+            # would otherwise smear into the room; a bag that really moved is still, so it's learned
+            b, g, r = cv2.split(cv2.absdiff(frame, self._prev_frame))
+            clear &= cv2.max(cv2.max(b, g), r) <= self.cfg.motion_level
+        self._prev_frame = frame.copy()
         self._clear_streak = np.where(clear, np.minimum(self._clear_streak + 1, 255), 0).astype(
             np.uint8
         )

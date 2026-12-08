@@ -54,6 +54,8 @@ def test_ema_drifts_toward_new_light():
     # a whole-frame jump would also read as an exposure change; test the averaging alone
     bg = BackgroundModel((H, W), Config(learn_after_frames=1, bg_alpha=0.5, exposure_match=False))
     bg.update(solid(100), no_one())
+    # the jump itself is motion; it's learned once it holds still
+    bg.update(solid(200), no_one())
     bg.update(solid(200), no_one())
     assert (bg.plate() == 150).all()
 
@@ -146,3 +148,25 @@ def test_exposure_correction_is_capped():
     for _ in range(3):
         bg.update(frame, left_person())
     assert bg.plate()[20, 5, 0] == 125
+
+
+def test_does_not_learn_something_moving_through():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(100), no_one())
+    for x in range(0, 50, 10):
+        # a blurred hand the segmenter missed, sweeping across
+        frame = solid(100)
+        frame[10:30, x : x + 10] = 220
+        bg.update(frame, no_one())
+    assert (bg.plate() == 100).all()
+
+
+def test_learns_a_change_that_holds_still():
+    # a bag set down: it differs from before, but it stays put
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(100), no_one())
+    frame = solid(100)
+    frame[10:30, 10:20] = 220
+    for _ in range(3):
+        bg.update(frame, no_one())
+    assert bg.plate()[20, 15, 0] > 150
