@@ -1,21 +1,27 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 from opencloak.core.background import BackgroundModel
 from opencloak.core.compositor import blend, distance_to, grow, soft_alpha
 from opencloak.core.config import DEFAULT, Config
-from opencloak.core.mask import MaskHistory, drop_small_blobs
+from opencloak.core.mask import MaskHistory, drop_small_blobs, split_by_people
+
+# progress key for single mode, where everyone vanishes together
+EVERYONE = None
 
 
 @dataclass
 class StepResult:
     frame: np.ndarray
     coverage: float
+    # anyone invisible (or fading)?
     invisible: bool
     # debug views
     alpha: np.ndarray | None
     seen: np.ndarray
+    # per-person mode: ids currently invisible
+    invisible_ids: set[int] = field(default_factory=set)
 
 
 class Engine:
@@ -24,44 +30,130 @@ class Engine:
     def __init__(self, shape: tuple[int, int], cfg: Config = DEFAULT):
         self.cfg = cfg
         self.background = BackgroundModel(shape, cfg)
+        # union of everyone, for background learning
         self._history = MaskHistory(cfg.mask_history)
+        # single mode
         self.invisible = False
-        # 0 = fully visible, 1 = fully gone; eased so vanishing fades instead of popping
-        self._progress = 0.0
+        # per-person mode
+        self.invisible_ids: set[int] = set()
+        self._person_history: dict[int, MaskHistory] = {}
+        self._last_seen: dict[int, float] = {}
+        # 0 = fully visible, 1 = fully gone, per key (EVERYONE or a person id);
+        # eased so vanishing fades instead of popping
+        self._progress: dict[int | None, float] = {}
         self._last_t: float | None = None
 
-    def toggle(self) -> None:
-        self.invisible = not self.invisible
+    def toggle(self, person_id: int | None = EVERYONE) -> None:
+        if person_id is EVERYONE:
+            self.invisible = not self.invisible
+        else:
+            self.invisible_ids ^= {person_id}
+
+    def toggle_people(self, ids: list[int]) -> None:
+        """Space in per-person mode: hide everyone present, or bring everyone back."""
+        if set(ids) <= self.invisible_ids:
+            self.invisible_ids -= set(ids)
+        else:
+            self.invisible_ids |= set(ids)
 
     def reset_background(self) -> None:
         self.background.reset()
         self._history.clear()
+        self._person_history.clear()
 
-    def step(self, frame: np.ndarray, person_prob: np.ndarray, now: float) -> StepResult:
-        """frame: HxWx3 uint8. person_prob: HxW float in [0, 1]. now: seconds."""
+    def step(
+        self,
+        frame: np.ndarray,
+        person_prob: np.ndarray,
+        now: float,
+        people: dict[int, np.ndarray] | None = None,
+    ) -> StepResult:
+        """frame: HxWx3 uint8. person_prob: HxW float in [0, 1] covering everyone.
+        people: per-person mode only, person id -> that person's HxW mask probability."""
         cfg = self.cfg
         person = drop_small_blobs(person_prob > cfg.mask_threshold, cfg.min_blob_frac)
+
+        masks: dict[int, np.ndarray] = {}
+        unassigned = person
+        if people is not None:
+            ids = list(people)
+            split, unassigned = split_by_people(
+                person, [people[i] for i in ids], cfg.mask_threshold, cfg.assign_px
+            )
+            masks = dict(zip(ids, split, strict=True))
+            for m in split:
+                person = person | m
+
         dist = distance_to(self._history.push(person))
-
         self.background.update(frame, grow(dist, cfg.mask_grow_px + cfg.learn_margin_px))
-        self._advance(now)
+        self._advance(now, people is not None, list(masks))
 
-        out, alpha = frame, None
+        if people is None:
+            alpha = self._everyone_alpha(dist)
+        else:
+            alpha = self._people_alpha(masks, unassigned, now)
+
+        out = frame
         # nothing learned yet means nothing to show through; stay visible
-        if self._progress > 0 and self.background.coverage > 0:
-            alpha = soft_alpha(dist, cfg.mask_grow_px, cfg.mask_feather_px) * self._progress
+        if alpha is not None and self.background.coverage > 0:
             out = blend(frame, self.background.plate(), alpha)
+        else:
+            alpha = None
 
+        present = self.invisible_ids & set(masks)
         return StepResult(
-            out, self.background.coverage, self.invisible, alpha, self.background.seen
+            out,
+            self.background.coverage,
+            self.invisible if people is None else bool(present),
+            alpha,
+            self.background.seen,
+            present,
         )
 
-    def _advance(self, now: float) -> None:
+    def _everyone_alpha(self, dist: np.ndarray) -> np.ndarray | None:
+        p = self._progress.get(EVERYONE, 0.0)
+        if p <= 0:
+            return None
+        return soft_alpha(dist, self.cfg.mask_grow_px, self.cfg.mask_feather_px) * p
+
+    def _people_alpha(
+        self, masks: dict[int, np.ndarray], unassigned: np.ndarray, now: float
+    ) -> np.ndarray | None:
+        cfg = self.cfg
+        alpha = None
+        visible = unassigned.copy()
+        for pid, mask in masks.items():
+            self._last_seen[pid] = now
+            hist = self._person_history.setdefault(pid, MaskHistory(cfg.mask_history))
+            covered = hist.push(mask)
+            p = self._progress.get(pid, 0.0)
+            if p <= 0:
+                visible |= mask
+                continue
+            a = soft_alpha(distance_to(covered), cfg.mask_grow_px, cfg.mask_feather_px) * p
+            alpha = a if alpha is None else np.maximum(alpha, a)
+        self._forget_gone(now)
+        if alpha is not None:
+            # someone visible standing in front of an invisible person stays visible
+            alpha[visible] = 0.0
+        return alpha
+
+    def _forget_gone(self, now: float) -> None:
+        for pid, t in list(self._last_seen.items()):
+            if now - t > self.cfg.forget_person_s:
+                del self._last_seen[pid]
+                self._person_history.pop(pid, None)
+                self._progress.pop(pid, None)
+                self.invisible_ids.discard(pid)
+
+    def _advance(self, now: float, per_person: bool, ids: list[int]) -> None:
         dt = 0.0 if self._last_t is None else now - self._last_t
         self._last_t = now
-        target = 1.0 if self.invisible else 0.0
         rate = dt / self.cfg.transition_s if self.cfg.transition_s > 0 else 1.0
-        if self._progress < target:
-            self._progress = min(target, self._progress + rate)
+        if per_person:
+            targets = {pid: float(pid in self.invisible_ids) for pid in ids}
         else:
-            self._progress = max(target, self._progress - rate)
+            targets = {EVERYONE: float(self.invisible)}
+        for key, target in targets.items():
+            p = self._progress.get(key, 0.0)
+            self._progress[key] = min(target, p + rate) if p < target else max(target, p - rate)

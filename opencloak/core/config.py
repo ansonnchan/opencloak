@@ -9,8 +9,12 @@ class Config:
     min_blob_frac: float = 0.004
     # union this many recent masks so fast moves don't leave a trail
     mask_history: int = 3
+    # per-person mode: selfie-mask pixels within this distance of a pose mask belong to that person
+    assign_px: float = 40.0
     # keep a person's id through brief dropouts (turning sideways, an arm across the face)
     track_timeout_s: float = 1.0
+    # per-person mode: drop an id's invisibility after they've been gone this long
+    forget_person_s: float = 5.0
     # grow the mask; segmentation misses the outline (hair, fingers) and leaves a halo
     mask_grow_px: int = 10
     # soft edge width so the cut-out doesn't look like a sticker
