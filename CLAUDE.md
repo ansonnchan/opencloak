@@ -38,6 +38,6 @@ The plan and decisions live in [docs/PRD.md](docs/PRD.md). Read it before starti
 
 ## Don't commit
 
-- Model weights (MediaPipe `.task` files, LaMa). Download them with a script into `models/` (gitignored).
+- Model weights (MediaPipe models, LaMa). They download on first run into `~/.cache/opencloak` (override with `OPENCLOAK_MODELS`).
 - Recordings, screenshots and debug dumps (`output/`, gitignored).
 - Secrets or local config (`config.local.toml`).
