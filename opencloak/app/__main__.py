@@ -1,6 +1,5 @@
 import argparse
 import os
-import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -21,6 +20,7 @@ from opencloak.app.hud import (  # noqa: E402
     draw_hints,
     draw_recording,
 )
+from opencloak.app.paths import save_folders  # noqa: E402
 from opencloak.app.record import Recorder  # noqa: E402
 from opencloak.app.settings import ConfigError, find_config, load_config  # noqa: E402
 from opencloak.app.trace import ClapTrace  # noqa: E402
@@ -32,8 +32,7 @@ from opencloak.core.motion import MotionMeter  # noqa: E402
 from opencloak.core.tracking import PersonTracker  # noqa: E402
 
 WINDOW = "OpenCloak"
-# the .app starts in /, which isn't writable; a terminal run keeps files next to the repo
-OUTPUT = Path.home() / "Movies" / "OpenCloak" if getattr(sys, "frozen", False) else Path("output")
+RECORDINGS, OUTPUT = save_folders()
 
 
 def parse_args() -> argparse.Namespace:
@@ -104,7 +103,7 @@ def main() -> None:
     motion = MotionMeter(cfg)
     if args.no_capture:
         capture.skip(t0)
-    recorder = Recorder(OUTPUT, cfg.record_fps, cfg.gif_width, cfg.gif_fps, cfg.gif_max_s)
+    recorder = Recorder(RECORDINGS, cfg.record_fps, cfg.gif_width, cfg.gif_fps, cfg.gif_max_s)
 
     with Camera(args.camera, args.width, args.height, mirror=not args.no_mirror) as cam:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -274,8 +273,8 @@ def main() -> None:
                 else:
                     recorder.start(time.monotonic(), frame.shape[:2])
             elif key == ord("s"):
-                OUTPUT.mkdir(parents=True, exist_ok=True)
-                path = OUTPUT / f"opencloak-{time.strftime('%Y%m%d-%H%M%S')}.png"
+                RECORDINGS.mkdir(parents=True, exist_ok=True)
+                path = RECORDINGS / f"opencloak-{time.strftime('%Y%m%d-%H%M%S')}.png"
                 cv2.imwrite(str(path), res.frame)
                 print(f"saved {path}")
             # closing the window with the mouse should quit too

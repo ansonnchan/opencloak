@@ -12,6 +12,7 @@ dist/
 models/
 
 # recordings, screenshots, debug dumps
+recordings/
 output/
 
 # local config

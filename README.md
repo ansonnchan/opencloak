@@ -27,8 +27,8 @@ When it starts, **step out of the frame**. Once nobody's in view and nothing's m
 | `A` | Pose arm bands on/off: hides arms held out wide that the segmenter drops |
 | `O` | Shadow hiding on/off: hides your soft shadow next to you and keeps it out of the learned room |
 | `G` | Grain match on/off: adds the camera's noise to the room behind you, so it doesn't look too clean |
-| `V` | Start/stop recording: an MP4 plus a GIF of the first 15 s, in `output/` |
-| `S` | Save a screenshot to `output/` |
+| `V` | Start/stop recording: an MP4 plus a GIF of the first 15 s, in `recordings/` |
+| `S` | Save a screenshot to `recordings/` |
 | `Q` / `Esc` | Quit |
 
 `--per-person` starts in per-person mode: with several people in frame, only whoever claps vanishes, and `Space` hides or reveals everyone. Up to 3 people.
