@@ -26,7 +26,7 @@ The advanced mode supports multiple people: **only the person who clapped disapp
 ## 3. Non-goals
 
 - A moving or handheld camera (would need per-frame alignment; out of scope).
-- Removing shadows or reflections. A person's shadow on the wall stays visible.
+- Removing reflections, or hard shadows far from the person. Soft, even shadows right next to them are hidden (§5.3).
 - Perfect results with dynamic backgrounds (TVs, crowds, trees in wind).
 - Mobile apps.
 - Virtual-camera output (using the effect in Zoom/Meet). Decided: not doing this.
@@ -55,7 +55,8 @@ The advanced mode supports multiple people: **only the person who clapped disapp
 | `R` | Reset the learned background |
 | `D` | Debug HUD (coverage %, masks, skeletons, coverage map, fps). Off by default |
 | `S` | Save a screenshot |
-| `V` | Start/stop recording to MP4/GIF |
+| `V` | Start/stop recording: an MP4 plus a GIF of the first 15 s |
+| `E` / `H` / `A` / `O` / `G` | Live toggles: exposure match, room-difference mask, pose arms, shadows, grain |
 | `Q` / `Esc` | Quit |
 
 ### Modes
@@ -128,6 +129,17 @@ The key idea is to **learn the background only where nobody is standing.**
 - Limit: it's one correction per channel for the whole scene. Local light changes (a lamp switching on next to you) aren't fixed.
 - Rejected: comparing a ring of pixels around the person to the stored background. That ring is re-learned every frame, so it always matches and shows no difference.
 
+**Shadows.** A person's shadow darkens the room next to them, every channel by about the same ratio. Two things handle it (on by default, `O` toggles both):
+
+- **Not learned:** within 250 px of a person, a spot that's 8–70% darker than the learned room, with the channels' ratios within 0.15 of each other and at least 10 levels down, isn't learned. Compared against the room at the current exposure, or a camera-wide dimming would read as shadow everywhere. Done at ¼ scale; ~3 ms/frame.
+- **Hidden:** while someone is invisible, the room-difference mask (below) also takes shadow-like darkening, even under its usual level of 30. A soft shadow on a white wall is only ~20 levels.
+- Limits: a hard, dark shadow (over 70% darker) reads as an object. A shadow cast far away (a low lamp) isn't connected to the person, so it stays. In a tiny frame, a shadow covering half the room fools the exposure tracker (its median); real shadows are a small share.
+
+**Grain match.** The learned room is an average of many frames, so it's smoother than the live picture, and the hidden area shows as a clean patch.
+
+- The background measures the live sensor noise: frame minus room over still, learned pixels, every 8th pixel (shrinking would average the noise away), every 10 frames. MAD, not std, so edges and leftover motion don't count.
+- Before blending, noise of that strength is added to the room where someone is hidden. It comes from a noise image made once (mostly shared across channels, slightly blurred like a webcam's), cropped at a random offset each frame. Capped at 8 levels; under 1 ms/frame. `G` toggles it.
+
 **Start-up capture.** Nothing can show what's behind someone who never moved; models only guess (§5.4). So at start-up, and after `R`, the app asks everyone to step out:
 
 - It waits, without a time limit, until the room is **empty and still**. "Empty" means no person in the segmentation mask and no pose body; both detect only people. "Still" means less than 0.3% of the frame changed since the last frame (small blurred greyscale frame difference), which also catches pets and anything else moving.
@@ -191,7 +203,7 @@ out       = alpha · background_plate + (1 − alpha) · frame
 
 - A visible person standing **in front of** an invisible person stays visible.
 - Known limitation: a visible person **behind** the invisible person loses the blocked part of their body.
-- **Transition:** alpha ramps over about 300 ms, with an optional shimmer (a slight sideways shift plus noise inside the mask edge).
+- **Transition:** alpha ramps over about 300 ms, with a shimmer: a heat-haze ripple (two sideways sine waves rising at different speeds, slightly slanted) inside the mask, strongest halfway through the fade (`4p(1−p)`). 6 px at 720p; ~4 ms/frame, only during the fade.
 
 ### 5.8 Stack
 
@@ -201,8 +213,8 @@ out       = alpha · background_plate + (1 − alpha) · frame
 | Video I/O, image ops | `opencv-python` |
 | Segmentation, pose, hands | `mediapipe` (Tasks API) |
 | Optional per-person masks | `ultralytics` YOLOv8n-seg |
-| Config | CLI flags + `config.toml` |
-| Packaging | `pyproject.toml` with an `opencloak` command (`uv tool install .`); M4: PyInstaller `OpenCloak.app` |
+| Config | CLI flags + a TOML file: `--config`, else `./config.local.toml`, else `~/.config/opencloak/config.toml`. `[engine]` and `[clap]` tables override the dataclass defaults; typos and wrong types are refused |
+| Packaging | `pyproject.toml` with an `opencloak` command (`uv tool install .`); `scripts/build_app.sh` makes `OpenCloak.app` with PyInstaller (~250 MB) |
 
 **Delivery decision:** desktop app in Python + OpenCV. A browser version is a possible future (§5.10), so the engine is kept free of anything a browser can't run.
 
@@ -224,6 +236,8 @@ opencloak/
     mask.py              # blob filter, mask history
     engine.py            # step(frame, person_prob, now) -> output frame
     capture.py           # start-up "step out of frame" countdown
+    motion.py            # is anything moving (for the capture)
+    exposure.py          # camera auto-exposure tracking
   adapters/
     camera.py            # cv2.VideoCapture + frame timing
     segmentation.py      # MediaPipe selfie / pose (YOLO optional)
@@ -231,7 +245,9 @@ opencloak/
   app/
     __main__.py          # desktop app: main loop, window, key handling
     hud.py               # corner hints + debug HUD
-    record.py            # screenshot / video / GIF
+    record.py            # MP4 + GIF recording
+    settings.py          # TOML config file
+packaging/               # PyInstaller spec for OpenCloak.app
 tests/                   # core/ is unit-testable with recorded frames and masks
 ```
 
@@ -271,7 +287,7 @@ The hand-written rules (§5.5) catch most non-claps, but some still slip through
 | **M1** | Body invisibility, single mode | `Space` makes everyone invisible; background learned live; coverage HUD; inpaint fallback; ≥25 fps |
 | **M2** | Clap trigger | Clapping toggles invisibility; < 1 false trigger per 5 min of normal movement (raising hands, gesturing, typing); ≥ 90% of deliberate claps detected |
 | **M3** | Per-person mode | 2–3 people in frame; only the clapper vanishes; stays correct while people walk past each other |
-| **M4** | Polish (stretch) | Start-up background capture, shimmer transition, recording to MP4/GIF, config file, double-clickable `OpenCloak.app` |
+| **M4** | Polish (stretch) | Start-up background capture, shimmer transition, recording to MP4/GIF, config file, shadow handling, grain match, double-clickable `OpenCloak.app`. All built 2026-12-08 |
 | **M5** | Gestures (post-MVP) | See §5.11. Not scheduled |
 | **M6** | Trained clap classifier (post-MVP) | See §5.12. Rules + learned final check; ≥ 95% claps, < 1 false trigger / 10 min. Not scheduled |
 | **Future** | Browser version | Same `core/` running via Pyodide behind a web page (§5.10). Not scheduled |
@@ -292,7 +308,7 @@ The hand-written rules (§5.5) catch most non-claps, but some still slip through
 | Pose Landmarker per-person masks too rough | Swap in YOLOv8-seg behind the same mask interface |
 | Performance with pose + segmentation | Pose runs at 640px in a parallel thread (MediaPipe releases the GIL); measured ~40 fps at 720p |
 | Auto exposure / white balance shifts make the background mismatch | Background keeps updating (EMA); exposure match corrects the hidden patch (§5.3) |
-| Shadows stay visible | Accepted limitation (documented) |
+| Shadows stay visible | Soft shadows next to the person are hidden and not learned (§5.3); hard or distant ones stay |
 | Camera bumped | `R` to reset; future: detect global motion and auto-reset |
 
 **Decisions from review (2026-12-07):**
@@ -314,4 +330,7 @@ The hand-written rules (§5.5) catch most non-claps, but some still slip through
 - The background learns only pixels that held still since the last frame.
 - Arms come from the pose model too (bands along each confident arm segment), since the segmenter drops outstretched arms and the room-difference mask only reaches 250 px.
 - A pose body counts only where the segmenter also sees a person at its chest; pose alone found people in a bag and a chair.
+- Recording writes the output without the HUD, at a fixed 30 fps (frames repeated or skipped to keep real time), on a writer thread. H.264 (`avc1`) so it plays in QuickTime; `mp4v` if the OpenCV build lacks it. The GIF beside it is 480 px wide, 15 fps, first 15 s only (GIFs are ~1 MB/s). The `.app` saves to `~/Movies/OpenCloak`, since it starts in `/`.
+- Shadow handling and grain match folded into M4, each with a live toggle. One shadow toggle covers both not learning and hiding.
+- The `.app` waits up to 30 s for the camera: on first launch macOS refuses the open while its permission prompt is up. MediaPipe imports matplotlib, so it's bundled too; the first launch builds its font cache.
 - Exposure is measured against a reference frame up to 1 s old, not frame to frame (rounding errors piled up live). The room-difference mask ignores lighting-like changes.
