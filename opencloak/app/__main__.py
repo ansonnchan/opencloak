@@ -166,13 +166,18 @@ def main() -> None:
                 )
                 draw_hints(view, res.invisible, mode != ClapMode.OFF, notice, per_person)
             if debug:
+                bg = engine.background
                 draw_debug(
                     view,
                     fps,
                     res.coverage,
                     res.alpha,
                     res.seen,
-                    [f"clap: {mode.value}", "per-person" if per_person else "everyone"],
+                    [
+                        f"clap: {mode.value}",
+                        "per-person" if per_person else "everyone",
+                        f"exposure match: {'on' if bg.match_exposure else 'off'} (E)",
+                    ],
                 )
                 gaps = [clapper.people[i].gap if i in clapper.people else None for i in ids]
                 draw_bodies(view, bodies, ids, gaps, res.invisible_ids, clap_cfg.meet_max)
@@ -199,6 +204,9 @@ def main() -> None:
                 engine.invisible_ids.clear()
             elif key == ord("d"):
                 debug = not debug
+            elif key == ord("e"):
+                # for comparing live; the tracker keeps running either way
+                engine.background.match_exposure = not engine.background.match_exposure
             elif key == ord("m"):
                 per_person = not per_person
                 # don't carry hidden people across modes; start each mode visible

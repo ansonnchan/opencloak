@@ -29,6 +29,16 @@ class Config:
     fill_scale: float = 0.25
     # refresh the fill every N frames while it's in use
     fill_every_frames: int = 15
+    # follow the camera's auto exposure, so the area behind you matches the live room
+    exposure_match: bool = True
+    # exposure is tracked on a small frame; it's a smooth, whole-scene effect
+    exposure_scale: float = 0.125
+    # need this share of person-free, unclipped pixels to trust a frame's exposure change
+    exposure_min_static: float = 0.1
+    # compare against a reference frame this many frames old (then take a new one)
+    exposure_rekey_frames: int = 30
+    # never correct the background by more than this (a bad estimate stays a small error)
+    exposure_max_change: float = 0.25
     # fade in/out duration for vanish/reappear
     transition_s: float = 0.3
     # below this coverage, hint the user to move around

@@ -2,6 +2,7 @@ import cv2
 import numpy as np
 
 from opencloak.core.config import DEFAULT, Config
+from opencloak.core.exposure import ExposureTracker
 
 
 class BackgroundModel:
@@ -10,6 +11,7 @@ class BackgroundModel:
     def __init__(self, shape: tuple[int, int], cfg: Config = DEFAULT):
         self.cfg = cfg
         self.h, self.w = shape
+        self.match_exposure = cfg.exposure_match
         self.reset()
 
     def reset(self) -> None:
@@ -18,6 +20,7 @@ class BackgroundModel:
         self._clear_streak = np.zeros((self.h, self.w), np.uint8)
         self._fill: np.ndarray | None = None
         self._frames_since_fill = 0
+        self._exposure = ExposureTracker((self.h, self.w), self.cfg)
 
     @property
     def coverage(self) -> float:
@@ -41,12 +44,17 @@ class BackgroundModel:
         # first sighting: take the pixel as-is, an EMA from zero would start out dark
         np.copyto(self._bg, frame, where=new[..., None])
         cv2.accumulateWeighted(frame, self._bg, self.cfg.bg_alpha, mask=old)
+        self._exposure.update(frame, person, new, old.view(bool))
         self._seen[new] = 1
         self._frames_since_fill += 1
 
     def plate(self) -> np.ndarray:
         """The best guess of the empty scene, with never-seen spots filled in."""
-        bg = cv2.convertScaleAbs(self._bg)
+        if self.match_exposure:
+            # the patch behind someone was learned before the camera adjusted to them
+            bg = cv2.convertScaleAbs(cv2.multiply(self._bg, self._exposure.gain((self.h, self.w))))
+        else:
+            bg = cv2.convertScaleAbs(self._bg)
         unseen = self._seen == 0
         if not unseen.any():
             return bg

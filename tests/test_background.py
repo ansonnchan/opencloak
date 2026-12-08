@@ -51,7 +51,8 @@ def test_streak_restarts_after_a_person_passes():
 
 
 def test_ema_drifts_toward_new_light():
-    bg = BackgroundModel((H, W), CFG)
+    # a whole-frame jump would also read as an exposure change; test the averaging alone
+    bg = BackgroundModel((H, W), Config(learn_after_frames=1, bg_alpha=0.5, exposure_match=False))
     bg.update(solid(100), no_one())
     bg.update(solid(200), no_one())
     assert (bg.plate() == 150).all()
@@ -95,3 +96,53 @@ def test_fill_blends_between_both_sides():
     bg.update(frame, person)
     hole = bg.plate()[:, 40:80].astype(int)
     assert hole.min() >= 95 and hole.max() <= 205
+
+
+def left_person() -> np.ndarray:
+    person = no_one()
+    person[:, :20] = True
+    return person
+
+
+def test_area_behind_someone_follows_the_camera_exposure():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(100), no_one())
+    # someone sits down on the left; the camera darkens the whole picture by 10%
+    for _ in range(5):
+        frame = solid(90)
+        frame[:, :20] = 30
+        bg.update(frame, left_person())
+    plate = bg.plate()
+    # the left was learned at the old exposure, but is shown at the new one
+    assert abs(int(plate[20, 5, 0]) - 90) <= 1
+    assert abs(int(plate[20, 50, 0]) - 90) <= 1
+
+
+def test_without_matching_the_hidden_area_keeps_the_old_exposure():
+    bg = BackgroundModel((H, W), Config(learn_after_frames=1, bg_alpha=0.5, exposure_match=False))
+    bg.update(solid(100), no_one())
+    for _ in range(5):
+        frame = solid(90)
+        frame[:, :20] = 30
+        bg.update(frame, left_person())
+    assert bg.plate()[20, 5, 0] == 100
+
+
+def test_a_person_changing_does_not_move_the_exposure():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(100), no_one())
+    for v in (20, 200, 50, 220):
+        frame = solid(100)
+        frame[:, :20] = v
+        bg.update(frame, left_person())
+    assert (bg.plate() == 100).all()
+
+
+def test_exposure_correction_is_capped():
+    bg = BackgroundModel((H, W), Config(learn_after_frames=1, exposure_max_change=0.25))
+    bg.update(solid(100), no_one())
+    frame = solid(200)
+    frame[:, :20] = 30
+    for _ in range(3):
+        bg.update(frame, left_person())
+    assert bg.plate()[20, 5, 0] == 125
