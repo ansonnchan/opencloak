@@ -6,7 +6,13 @@ import numpy as np
 from opencloak.core.background import BackgroundModel
 from opencloak.core.compositor import blend, distance_to, grow, shimmer, soft_alpha
 from opencloak.core.config import DEFAULT, Config
-from opencloak.core.mask import MaskHistory, drop_small_blobs, near_differences, split_by_people
+from opencloak.core.mask import (
+    MaskHistory,
+    ShadowRule,
+    drop_small_blobs,
+    near_differences,
+    split_by_people,
+)
 
 # progress key for single mode, where everyone vanishes together
 EVERYONE = None
@@ -47,6 +53,10 @@ class Engine:
         self._last_t: float | None = None
         self.room_diff = cfg.room_diff
         self.shimmer = cfg.shimmer
+        self.shadows = cfg.shadows
+        self._shadow_rule = ShadowRule(
+            cfg.shadow_min_drop, cfg.shadow_max_drop, cfg.shadow_max_spread, cfg.shadow_min_level
+        )
 
     def toggle(self, person_id: int | None = EVERYONE) -> None:
         if person_id is EVERYONE:
@@ -98,7 +108,12 @@ class Engine:
         dist = distance_to(covered)
         # learning follows the segmenter alone: if the room really changed next to you (a bag
         # moved), it gets learned instead of hidden forever
-        self.background.update(frame, grow(dist, cfg.mask_grow_px + cfg.learn_margin_px))
+        learn_mask = grow(dist, cfg.mask_grow_px + cfg.learn_margin_px)
+        if self.shadows and covered.any():
+            near = grow(dist, cfg.shadow_band_px)
+            self.background.update(frame, learn_mask, near, self._shadow_rule)
+        else:
+            self.background.update(frame, learn_mask)
         self._advance(now, people is not None, list(masks))
 
         plate = None
@@ -118,6 +133,7 @@ class Engine:
                     cfg.room_diff_band_px,
                     cfg.room_diff_bridge_px,
                     cfg.room_diff_light_change,
+                    shadow=self._shadow_rule if self.shadows else None,
                 )
                 if extra.any():
                     dist = distance_to(covered | extra)

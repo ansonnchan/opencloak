@@ -51,6 +51,19 @@ class Config:
     room_diff_bridge_px: float = 24
     # ...but not a lighting change: every channel scaled alike, by at most this much
     room_diff_light_change: float = 0.25
+    # a shadow darkens the room next to someone, every channel by about the same ratio; don't
+    # learn it into the room, and hide it along with an invisible person
+    shadows: bool = True
+    # ...within this many pixels of a person
+    shadow_band_px: float = 250
+    # ...darker than the room by at least this share (less is noise or exposure jitter)...
+    shadow_min_drop: float = 0.08
+    # ...but not by more than this (that's a dark object, not a shadow)
+    shadow_max_drop: float = 0.7
+    # ...with the channels' ratios this close together (a sleeve changes colour, a shadow doesn't)
+    shadow_max_spread: float = 0.15
+    # ...and by at least this many levels (in dark corners the ratio is just noise)
+    shadow_min_level: int = 10
     # add arm bands from the pose model to the person mask
     arms: bool = True
     # band thickness along each arm, in shoulder widths (a forearm is ~0.2; extra covers the

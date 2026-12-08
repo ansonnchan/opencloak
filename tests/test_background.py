@@ -170,3 +170,24 @@ def test_learns_a_change_that_holds_still():
     for _ in range(3):
         bg.update(frame, no_one())
     assert bg.plate()[20, 15, 0] > 150
+
+
+def test_a_shadow_next_to_someone_is_not_learned():
+    from opencloak.core.mask import ShadowRule
+
+    rule = ShadowRule(0.08, 0.7, 0.15, 10)
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(200), no_one())
+    frame = solid(200)
+    # their shadow on the wall beside them (a small share of the room, as in real life; half
+    # the room darkening would read as the camera's exposure changing)
+    frame[:, 20:28] = 160
+    near = no_one()
+    near[:, :60] = True
+    for _ in range(5):
+        bg.update(frame, left_person(), near, rule)
+    assert (bg.plate()[:, 20:28] == 200).all()
+    # the same darkening far from anyone is a real change, and gets learned
+    for _ in range(5):
+        bg.update(frame, no_one())
+    assert bg.plate()[20, 24, 0] < 200

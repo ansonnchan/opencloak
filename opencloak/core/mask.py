@@ -1,4 +1,5 @@
 from collections import deque
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -69,6 +70,30 @@ def _distance_small(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return cv2.distanceTransform(1 - small, cv2.DIST_L2, cv2.DIST_MASK_5)
 
 
+@dataclass(frozen=True)
+class ShadowRule:
+    min_drop: float
+    max_drop: float
+    max_spread: float
+    min_level: int
+
+
+def shadow_like(frame: np.ndarray, room: np.ndarray, rule: ShadowRule) -> np.ndarray:
+    """Where frame is the room darkened the way a shadow darkens it. Same-size uint8 or float
+    images; HxW bool."""
+    f = frame.astype(np.float32)
+    r = room.astype(np.float32)
+    ratio = (f + 1) / (r + 1)
+    lo, hi = ratio.min(axis=2), ratio.max(axis=2)
+    drop = (r - f).max(axis=2)
+    return (
+        (hi <= 1 - rule.min_drop)
+        & (lo >= 1 - rule.max_drop)
+        & (hi - lo <= rule.max_spread)
+        & (drop >= rule.min_level)
+    )
+
+
 def near_differences(
     frame: np.ndarray,
     plate: np.ndarray,
@@ -79,9 +104,11 @@ def near_differences(
     bridge_px: float = 24,
     light_change: float = 0.25,
     scale: float = 0.25,
+    shadow: ShadowRule | None = None,
 ) -> np.ndarray:
     """Pixels next to a person that clearly differ from the captured room: blurred fast hands,
-    stray hair, the mask lagging, their shadow. HxW bool, not including the person mask."""
+    stray hair, the mask lagging, their shadow. HxW bool, not including the person mask.
+    shadow: also count shadow-like darkening, even under level (a soft shadow on a white wall)."""
     h, w = person.shape
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     f = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
@@ -100,7 +127,10 @@ def near_differences(
     lighting = (lo >= 1 - light_change) & (hi <= 1 + light_change) & (hi - lo <= 0.1)
     near = cv2.distanceTransform((~p).view(np.uint8), cv2.DIST_L2, 3) <= band_px * scale
     # only where the room was actually seen; a guessed fill differs from everything
-    cand = (d > level) & s & near & ~p & ~lighting
+    cand = (d > level) & ~lighting
+    if shadow is not None:
+        cand |= shadow_like(f, b, shadow)
+    cand &= s & near & ~p
     if not cand.any():
         return np.zeros((h, w), bool)
     # keep only differences connected to the person, so a pet or someone across the room isn't

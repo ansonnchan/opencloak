@@ -3,6 +3,7 @@ import numpy as np
 
 from opencloak.core.config import DEFAULT, Config
 from opencloak.core.exposure import ExposureTracker
+from opencloak.core.mask import ShadowRule, shadow_like
 
 
 class BackgroundModel:
@@ -31,9 +32,18 @@ class BackgroundModel:
     def seen(self) -> np.ndarray:
         return self._seen.astype(bool)
 
-    def update(self, frame: np.ndarray, person: np.ndarray) -> None:
-        """frame: HxWx3 uint8. person: HxW bool, True where someone might be."""
+    def update(
+        self,
+        frame: np.ndarray,
+        person: np.ndarray,
+        near: np.ndarray | None = None,
+        shadow: ShadowRule | None = None,
+    ) -> None:
+        """frame: HxWx3 uint8. person: HxW bool, True where someone might be.
+        near/shadow: don't learn shadow-like darkening where near (HxW bool) is set."""
         clear = ~person
+        if near is not None and shadow is not None:
+            clear &= ~self._shadows(frame, near, shadow)
         if self._prev_frame is not None:
             # only learn what's holding still: a blurred hand the segmenter missed, or a pet,
             # would otherwise smear into the room; a bag that really moved is still, so it's learned
@@ -54,6 +64,18 @@ class BackgroundModel:
         self._exposure.update(frame, person, new, old.view(bool))
         self._seen[new] = 1
         self._frames_since_fill += 1
+
+    def _shadows(self, frame: np.ndarray, near: np.ndarray, rule: ShadowRule) -> np.ndarray:
+        # a quarter scale is plenty for soft shadows, and ~10x cheaper
+        size = (max(1, self.w // 4), max(1, self.h // 4))
+        f = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        bg = cv2.resize(self._bg, size, interpolation=cv2.INTER_AREA)
+        # compare against the room at today's exposure, or a camera-wide dimming reads as shadow
+        bg = cv2.multiply(bg, self._exposure.gain((size[1], size[0])))
+        n = cv2.resize(near.view(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+        s = cv2.resize(self._seen, size, interpolation=cv2.INTER_NEAREST) > 0
+        small = (shadow_like(f, bg, rule) & n & s).view(np.uint8)
+        return cv2.resize(small, (self.w, self.h), interpolation=cv2.INTER_NEAREST).view(bool)
 
     def plate(self) -> np.ndarray:
         """The best guess of the empty scene, with never-seen spots filled in."""

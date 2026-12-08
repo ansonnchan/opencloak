@@ -207,6 +207,7 @@ def main() -> None:
                         f"exposure match: {'on' if bg.match_exposure else 'off'} (E)",
                         f"room diff: {'on' if engine.room_diff else 'off'} (H)",
                         f"pose arms: {'on' if arms_on else 'off'} (A)",
+                        f"shadows hidden: {'on' if engine.shadows else 'off'} (O)",
                     ],
                 )
                 gaps = [clapper.people[i].gap if i in clapper.people else None for i in ids]
@@ -241,6 +242,8 @@ def main() -> None:
             elif key == ord("h"):
                 # hide what differs from the room next to you (fast hands, shadow); to compare
                 engine.room_diff = not engine.room_diff
+            elif key == ord("o"):
+                engine.shadows = not engine.shadows
             elif key == ord("e"):
                 # for comparing live; the tracker keeps running either way
                 engine.background.match_exposure = not engine.background.match_exposure

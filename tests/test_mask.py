@@ -3,9 +3,11 @@ import numpy as np
 from opencloak.core.body import Body
 from opencloak.core.mask import (
     MaskHistory,
+    ShadowRule,
     arm_mask,
     drop_small_blobs,
     near_differences,
+    shadow_like,
     split_by_people,
 )
 
@@ -141,3 +143,31 @@ def test_room_diff_catches_a_hand_next_to_the_body():
     frame[30:50, 70:90] = (120, 150, 200)  # skin on a white wall: colour shifts unevenly
     seen = np.ones((80, 120), bool)
     assert near_differences(frame, plate, person, seen, 30, 250)[34:46, 74:86].all()
+
+
+RULE = ShadowRule(min_drop=0.08, max_drop=0.7, max_spread=0.15, min_level=10)
+
+
+def px(*bgr) -> np.ndarray:
+    return np.array([[bgr]], np.uint8)
+
+
+def test_shadow_like_is_an_even_darkening():
+    wall = px(200, 200, 200)
+    assert shadow_like(px(170, 170, 170), wall, RULE).all()
+    # a skin-coloured hand darkens the channels unevenly
+    assert not shadow_like(px(120, 150, 190), wall, RULE).any()
+    # barely darker: noise or exposure jitter
+    assert not shadow_like(px(192, 192, 192), wall, RULE).any()
+    # near black: a dark object, not a shadow
+    assert not shadow_like(px(30, 30, 30), wall, RULE).any()
+
+
+def test_room_diff_hides_a_soft_shadow_only_when_asked():
+    plate, person = bright_wall_scene()
+    frame = plate.copy()
+    frame[20:80, 70:100] = 178  # 11% darker: under the level, but a shadow
+    seen = np.ones((80, 120), bool)
+    assert not near_differences(frame, plate, person, seen, 30, 250).any()
+    got = near_differences(frame, plate, person, seen, 30, 250, shadow=RULE)
+    assert got[24:76, 74:96].all()

@@ -286,3 +286,19 @@ def test_shimmer_ripples_mid_fade_and_settles_after():
     # once fully gone, no ripple: just the wall
     e.shimmer = True
     assert (e.step(frame, prob, now=0.5).frame[20:40, 30:50] == wall[20:40, 30:50]).all()
+
+
+def test_soft_shadow_next_to_an_invisible_person_is_hidden():
+    # 20% darker than the wall: a shadow, under the room-diff level of 30
+    out = hidden_with((20, 40, 50, 62), value=40)
+    assert (out[20:40, 50:62] == 50).all()
+
+
+def test_shadows_can_be_turned_off():
+    e = Engine((H, W), replace(CFG, bg_alpha=0.0, shadows=False))
+    warm_up(e)
+    frame, prob = scene_with_person()
+    frame[20:40, 50:62] = 40
+    e.toggle()
+    e.step(frame, prob, now=0.1)
+    assert (e.step(frame, prob, now=0.5).frame[20:40, 50:62] == 40).all()
