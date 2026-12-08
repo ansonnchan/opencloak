@@ -17,6 +17,7 @@ from opencloak.app.trace import ClapTrace  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
 from opencloak.core.config import ClapConfig, Config  # noqa: E402
 from opencloak.core.engine import Engine  # noqa: E402
+from opencloak.core.tracking import PersonTracker  # noqa: E402
 
 WINDOW = "OpenCloak"
 OUTPUT = Path("output")
@@ -35,6 +36,11 @@ def parse_args() -> argparse.Namespace:
         default=ClapMode.SINGLE.value,
         help="single (default), double (clap twice, fewer accidents), off (keys only)",
     )
+    p.add_argument(
+        "--per-person",
+        action="store_true",
+        help="only the person who claps vanishes (toggle with M)",
+    )
     return p.parse_args()
 
 
@@ -43,17 +49,20 @@ def main() -> None:
     cfg, clap_cfg = Config(), ClapConfig()
     mode = ClapMode(args.clap)
     clapper = ClapDetector(mode, clap_cfg)
-    pose = PoseDetector() if mode != ClapMode.OFF else None
+    # always on: per-person mode needs it for masks even with claps off
+    pose = PoseDetector()
+    tracker = PersonTracker(cfg.track_timeout_s)
     segmenter = PersonSegmenter()
     pool = ThreadPoolExecutor(max_workers=1)
 
     debug = args.debug
+    per_person = args.per_person
     fps = 0.0
     engine: Engine | None = None
     t0 = time.monotonic()
     last = t0
     # started with --debug: record palm gaps so thresholds can be tuned from real claps
-    trace = ClapTrace(OUTPUT) if args.debug and pose else None
+    trace = ClapTrace(OUTPUT) if args.debug else None
 
     with Camera(args.camera, args.width, args.height, mirror=not args.no_mirror) as cam:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -68,15 +77,26 @@ def main() -> None:
 
             now = time.monotonic()
             ms = int((now - t0) * 1000)
-            # pose runs alongside segmentation; MediaPipe releases the GIL (~40 vs 25 fps)
-            pose_job = pool.submit(pose.detect, frame, ms) if pose else None
+            # pose runs alongside segmentation (and the engine, when it can); MediaPipe
+            # releases the GIL
+            pose_job = pool.submit(pose.detect, frame, ms)
             prob = segmenter.person_prob(frame, ms)
-            res = engine.step(frame, prob, now)
-            bodies = pose_job.result() if pose_job else []
+            res = None
+            if not per_person:
+                # everyone mode doesn't need this frame's pose to draw it (~40 vs ~30 fps)
+                res = engine.step(frame, prob, now)
+            bodies = pose_job.result()
+            ids = tracker.update(now, bodies)
 
-            # a clap toggles from the next frame on; one frame late is invisible to the eye
-            for clap in clapper.update(now, bodies):
+            # in everyone mode a clap shows from the next frame; 30 ms late is invisible
+            claps = clapper.update(now, bodies, ids)
+            if per_person:
+                for clap in claps:
+                    engine.toggle(clap.person_id)
+            elif claps:
+                # everyone vanishes together; two people clapping at once is still one toggle
                 engine.toggle()
+            for clap in claps:
                 if debug:
                     print(f"clap  t={clap.t - t0:.2f}s  person={clap.person_id}")
                 if trace:
@@ -93,6 +113,11 @@ def main() -> None:
                     {pid: (p.gap, p.side, p.height_diff) for pid, p in clapper.people.items()},
                 )
 
+            if res is None:
+                # per-person mode needs this frame's masks, so it waits for pose
+                people = {i: b.mask for b, i in zip(bodies, ids, strict=True) if b.mask is not None}
+                res = engine.step(frame, prob, now, people)
+
             dt = now - last
             last = now
             if dt > 0:
@@ -104,24 +129,28 @@ def main() -> None:
                 if res.coverage < cfg.low_coverage
                 else None
             )
-            draw_hints(view, res.invisible, mode != ClapMode.OFF, notice)
+            draw_hints(view, res.invisible, mode != ClapMode.OFF, notice, per_person)
             if debug:
-                draw_debug(view, fps, res.coverage, res.alpha, res.seen, [f"clap: {mode.value}"])
-                tracked = [
-                    (b, clapper.people[i].gap)
-                    for b, i in zip(bodies, clapper.body_ids, strict=True)
-                    if i is not None
-                ]
-                draw_bodies(
-                    view, [b for b, _ in tracked], [g for _, g in tracked], clap_cfg.meet_max
+                draw_debug(
+                    view,
+                    fps,
+                    res.coverage,
+                    res.alpha,
+                    res.seen,
+                    [f"clap: {mode.value}", "per-person" if per_person else "everyone"],
                 )
+                gaps = [clapper.people[i].gap if i in clapper.people else None for i in ids]
+                draw_bodies(view, bodies, ids, gaps, res.invisible_ids, clap_cfg.meet_max)
             cv2.imshow(WINDOW, view)
 
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
             elif key == ord(" "):
-                engine.toggle()
+                if per_person:
+                    engine.toggle_people(ids)
+                else:
+                    engine.toggle()
                 # in a trace, Space right after a clap attempt marks a missed clap
                 if trace:
                     trace.event(time.monotonic() - t0, None, "space")
@@ -129,6 +158,11 @@ def main() -> None:
                 engine.reset_background()
             elif key == ord("d"):
                 debug = not debug
+            elif key == ord("m"):
+                per_person = not per_person
+                # don't carry hidden people across modes; start each mode visible
+                engine.invisible = False
+                engine.invisible_ids.clear()
             elif key == ord("s"):
                 OUTPUT.mkdir(exist_ok=True)
                 path = OUTPUT / f"opencloak-{time.strftime('%Y%m%d-%H%M%S')}.png"
@@ -143,8 +177,7 @@ def main() -> None:
         trace.close()
         print(f"clap trace saved to {trace.path}")
     segmenter.close()
-    if pose:
-        pose.close()
+    pose.close()
     cv2.destroyAllWindows()
 
 

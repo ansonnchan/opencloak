@@ -20,10 +20,18 @@ def _width(text: str, scale: float = 0.6) -> int:
     return cv2.getTextSize(text, FONT, scale, 2)[0][0]
 
 
-def draw_hints(img: np.ndarray, invisible: bool, clap: bool, notice: str | None = None) -> None:
+def draw_hints(
+    img: np.ndarray,
+    invisible: bool,
+    clap: bool,
+    notice: str | None = None,
+    per_person: bool = False,
+) -> None:
     h, w = img.shape[:2]
     trigger = "Clap or Space" if clap else "Space"
     left = f"{trigger}: {'reappear' if invisible else 'vanish'}"
+    if per_person:
+        left += " (just you)" if clap else ""
     right = "R: reset background"
     _text(img, left, (PAD, h - PAD))
     _text(img, right, (w - PAD - _width(right), h - PAD))
@@ -31,11 +39,22 @@ def draw_hints(img: np.ndarray, invisible: bool, clap: bool, notice: str | None 
         _text(img, notice, ((w - _width(notice)) // 2, h - PAD))
 
 
-def draw_bodies(img: np.ndarray, bodies: list[Body], gaps: list[float], meet_max: float) -> None:
-    """Shoulders, palms and the palm gap the clap detector is watching."""
-    for b, gap in zip(bodies, gaps, strict=True):
+def draw_bodies(
+    img: np.ndarray,
+    bodies: list[Body],
+    ids: list[int],
+    gaps: list[float | None],
+    hidden: set[int],
+    meet_max: float,
+) -> None:
+    """Shoulders, person id, and the palm gap the clap detector is watching."""
+    for b, pid, gap in zip(bodies, ids, gaps, strict=True):
         ls, rs = (tuple(int(v) for v in b.points[i]) for i in (L_SHOULDER, R_SHOULDER))
         cv2.line(img, ls, rs, (200, 200, 200), 2, cv2.LINE_AA)
+        label = f"#{pid}" + (" hidden" if pid in hidden else "")
+        _text(img, label, (min(ls[0], rs[0]), min(ls[1], rs[1]) - 12), 0.5)
+        if gap is None:
+            continue
         lp, rp = (tuple(int(v) for v in b.palm(left)) for left in (True, False))
         # green once the palms are close enough to count as touching
         color = (0, 220, 0) if gap <= meet_max else (0, 160, 255)
