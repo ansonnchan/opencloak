@@ -19,7 +19,7 @@ The plan and decisions live in [docs/PRD.md](docs/PRD.md). Read it before starti
 - Type hints on public functions.
 - Keep the split from PRD §5.9:
   - `core/` is the engine and imports only `numpy` and `opencv`. No camera, window, MediaPipe, threads or file I/O there.
-  - `adapters/` holds platform stuff (camera, MediaPipe, LaMa).
+  - `adapters/` holds platform stuff (camera, MediaPipe).
   - `app/` is the desktop shell (window, keys, HUD).
 - Tunable numbers (thresholds, window sizes, alphas) go in one config, not scattered as magic numbers.
 
@@ -38,6 +38,6 @@ The plan and decisions live in [docs/PRD.md](docs/PRD.md). Read it before starti
 
 ## Don't commit
 
-- Model weights (MediaPipe models, LaMa). They download on first run into `~/.cache/opencloak` (override with `OPENCLOAK_MODELS`).
+- Model weights (MediaPipe models). They download on first run into `~/.cache/opencloak` (override with `OPENCLOAK_MODELS`).
 - Recordings, screenshots and debug dumps (`output/`, gitignored).
 - Secrets or local config (`config.local.toml`).

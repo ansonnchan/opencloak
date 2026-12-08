@@ -10,7 +10,7 @@
 
 OpenCloak is a real-time webcam effect: **clap your hands and your whole body turns invisible.** The background behind you shows through, as if you were never there. Clap again to come back.
 
-Unlike the classic "invisibility cloak" demos, it needs no colored cloth, no green screen and no "everyone step out of frame" setup step. The app learns the background on its own while people are in the shot, and uses person segmentation to find bodies.
+Unlike the classic "invisibility cloak" demos, it needs no colored cloth and no green screen. It asks everyone to step out of frame for a moment at start-up so it sees the real room, but that step can be skipped: the app keeps learning the background on its own while people are in the shot, and uses person segmentation to find bodies.
 
 The advanced mode supports multiple people: **only the person who clapped disappears**, and the others stay visible.
 
@@ -37,13 +37,14 @@ The advanced mode supports multiple people: **only the person who clapped disapp
 ### Main flow
 
 1. The user launches OpenCloak with the laptop or camera on a stable surface: by running the `opencloak` command, or (M4) by double-clicking `OpenCloak.app`.
-2. A window opens with the live feed. Two small, always-visible hint labels sit in the corners:
+2. A window opens with the live feed and a short capture prompt (§5.3): *"Step out of the frame"* until nobody is in view and nothing moves, then *"Capturing background 3, 2, 1"*, then *"Got it! Come back and clap."* `Space` skips it; `--no-capture` turns it off.
+3. After that, two small, always-visible hint labels sit in the corners:
    - **bottom-left:** "Clap or press Space to vanish"
    - **bottom-right:** "R: reset background"
-3. If background coverage is low, a short hint appears: *"Move around a bit to reveal the background."* (The detailed HUD with coverage %, fps and masks is debug-only; see `D`.)
-4. A person **claps**. After a short shimmer or fade (about 300 ms), their body disappears and the background shows through.
-5. The invisible person can walk around and stays invisible. Anything they uncover makes the background more complete.
-6. The person **claps again** and fades back in.
+4. If background coverage is low, a short hint appears: *"Move around a bit to reveal the background."* (The detailed HUD with coverage %, fps and masks is debug-only; see `D`.)
+5. A person **claps**. After a short shimmer or fade (about 300 ms), their body disappears and the background shows through.
+6. The invisible person can walk around and stays invisible. Anything they uncover makes the background more complete.
+7. The person **claps again** and fades back in.
 
 ### Controls (keyboard fallbacks)
 
@@ -85,8 +86,23 @@ camera frame
   - The selfie mask has the tight outline but can't tell people apart, so each selfie pixel is given to the **nearest pose mask** (distance transforms at ¼ scale), within 40 px. Each person also keeps their own pose mask in case the selfie model missed them. Selfie pixels no pose claims stay visible.
   - Alternative if its quality falls short: YOLOv8n-seg via `ultralytics` (person class only, runs on MPS).
 - **Mask cleanup:** threshold, expand the mask by about 8–12 px to cover the outline segmentation misses (prevents halos), then soften the edges with a Gaussian blur for alpha blending.
+- **Pose bodies must agree with the segmenter.** The pose model now and then finds a "person" in a bag or a chair (seen live: a body with shoulders and a palm gap on a desk bag, in an empty room). A pose body only counts if the selfie segmenter's person probability is ≥ 0.5 at its neck or mid-chest; on that desk it peaked at 0.29. Filtered bodies get no arm bands, can't clap, and don't block the start-up capture. Trade-off: someone the segmenter misses entirely (far away, mostly off-frame) can't clap either.
+- **Pose arm bands:** the selfie segmenter is tuned for head-and-shoulders framing and drops arms held out wide. Held still, those arms were then learned into the room.
+  - Every arm segment the pose model is sure about (visibility ≥ 0.5) is drawn as a band 0.35 shoulder widths thick: shoulder → elbow → wrist → each finger point, plus a disc of radius 0.3 around each palm.
+  - The bands join the person mask, so they're hidden and never learned.
+  - Everyone mode uses the previous frame's pose (~33 ms old, within the band), so the engine still doesn't wait for pose. Per-person mode uses the current pose, and each person's arms go into their own mask.
+  - `A` toggles it live. Cost 0.16 ms/frame for 3 people.
+- **Room-difference mask (everyone mode, while invisible):** the segmenter misses fast hands (a motion-blurred smear doesn't look like a person, worse at 15 fps in dim light), stray hair, and the mask lagging. With the room captured and exposure-matched, anything next to the person that clearly differs from it is almost certainly them.
+  - At ¼ scale: strongest-channel difference from the background > 30 (median-filtered against sensor noise), only where the room was actually seen, within 250 px of the mask.
+  - Kept only if **connected** to the mask, bridging gaps up to 24 px (a blurred edge can fade under the threshold where it meets the arm). A pet or a bag across the room stays visible.
+  - Cells the body touches count as body, so the outline itself isn't grown.
+  - A **lighting change doesn't count**: every channel scaled alike (within 0.1 of each other) by at most ±25%. Without this, any leftover exposure mismatch made the wall around the person "different", and the hidden area grew from 1.29× to 1.88× the person, showing a stale patch of room. Skin or a sleeve on a wall shifts colour unevenly, or by far more, so it still counts.
+  - Learning ignores it: if the room really changed next to you, it's learned rather than hidden forever.
+  - Staged test on a room frame: a moving blurred hand next to the body went from 89 to 3.6 mean difference from the empty room. A bag across the room was untouched (111 → 111).
+  - Not yet per-person: there it could grab someone standing next to you.
+  - `H` toggles it live. Cost ~2 ms/frame while invisible.
 
-### 5.3 Background model (no clean plate)
+### 5.3 Background model (start-up capture, then live learning)
 
 The key idea is to **learn the background only where nobody is standing.**
 
@@ -94,35 +110,56 @@ The key idea is to **learn the background only where nobody is standing.**
 - Each frame, for pixels outside **every** person's expanded mask:
   - On the first sighting: `background = frame`, `seen = True`.
   - After that: an exponential moving average, `background = (1-α)·background + α·frame` with α ≈ 0.05. This follows slow lighting changes while rejecting noise.
+  - Only pixels that **held still** since the last frame (no channel changed by more than 25) count as clear. Otherwise a blurred hand the segmenter missed, or a pet, would smear into the room; a bag that really moved is still, so it's learned.
 - **Coverage %** is the share of `seen` pixels, shown in the HUD.
 - While someone is invisible, learning continues around them, so walking reveals more of the scene.
 - `R` resets everything (e.g. after moving the camera).
 
 **Why not a plain median of the first N frames?** A person standing still covers the same pixels in most of those frames, so they would get baked into the background. Skipping masked pixels avoids that.
 
+**Exposure match.** When someone sits down, the camera's auto exposure and white balance adjust to them, often brightening for dark clothes. Around them, the background re-learns within a second, but the patch hidden behind them keeps the old exposure, so their outline shows as a slightly different-toned area.
+
+- Each frame is compared with a **reference frame up to 1 s old**: the median ratio over pixels with no person (in either frame) and not clipped is the camera's change since then, per colour channel. Every 30 frames the current frame becomes the new reference.
+  - Frames are shrunk as floats, so averaging keeps fractions of a level.
+  - First version (frame to frame, rounded to whole levels) got this wrong live: a slow auto-exposure change moves a pixel less than one level per frame, the rounding errors piled up, and it estimated +31% for a real +18%. Your outline showed as a grey ghost with a light ring. In simulation the new version estimates 1.177 for a real 1.18.
+- Each background spot remembers the level it was learned at, averaged in at the same rate as the background. Measured at ⅛ scale, since exposure is a smooth, whole-scene effect.
+- When drawn, the background is scaled by `current level / learned level`, capped at ±25% so a bad estimate stays a small error. The stored background itself is never changed, so the correction can't feed back into learning.
+- It's on by default; `E` toggles it live to compare. Cost ~2.6 ms/frame at 720p (worst case, mostly the median); no drift over 600 noisy frames.
+- Limit: it's one correction per channel for the whole scene. Local light changes (a lamp switching on next to you) aren't fixed.
+- Rejected: comparing a ring of pixels around the person to the stored background. That ring is re-learned every frame, so it always matches and shows no difference.
+
+**Start-up capture.** Nothing can show what's behind someone who never moved; models only guess (§5.4). So at start-up, and after `R`, the app asks everyone to step out:
+
+- It waits, without a time limit, until the room is **empty and still**. "Empty" means no person in the segmentation mask and no pose body; both detect only people. "Still" means less than 0.3% of the frame changed since the last frame (small blurred greyscale frame difference), which also catches pets and anything else moving.
+- Then a 3 s countdown captures the room. Anyone walking back in, or anything moving, sends it back to waiting.
+- It isn't a separate clean-plate step: learning works as above the whole time, and the countdown only makes sure the room really was clear.
+- `R` restarts it and makes everyone visible again, so nobody waits on the prompt while hidden and still in view.
+- Claps are ignored meanwhile (walking out can look like one). `Space` skips it; `--no-capture` turns it off.
+- Risk: a flickering light or a noisy camera in the dark could read as motion and keep it waiting; `Space` gets past that.
+- In a simulated run, the countdown started the moment the person left, restarted when a cat-sized blob crossed, and finished 3 s after that.
+
 ### 5.4 Filling unseen spots
 
 Some pixels may never have been seen, like the area behind someone who hasn't moved.
 
-Two-stage fill, so the clap never waits on the slow model:
+These get a push-pull fill: it blends the known pixels around the hole into a smooth gradient. It's instant, soft and blurry. (It replaced `cv2.inpaint`, which left streaks and a dark ring on large holes.) The fill is a separate layer, and real observed pixels always take priority as they come in.
 
-1. **Instant:** a push-pull fill (blends the known pixels around the hole into a smooth gradient), ready the moment someone claps. Fast, soft and blurry. (Replaced `cv2.inpaint`, which left streaks and a dark ring on large holes.)
-2. **Upgrade:** LaMa inpainting runs **in the background** on the stored background image (not on every frame). When it finishes, its result fades in over the quick fill. Expected cost is about 0.3–1 s on Apple Silicon.
+**AI fill was tried and dropped (M4).** Models only guess, and a person-sized hole is too big to guess well:
 
-Rules:
-- Skip LaMa when the gap is tiny (e.g. < 1% of the frame); the quick fill is good enough there.
-- Re-run LaMa only when the unseen region has changed meaningfully since the last run.
-- If LaMa is unavailable or too slow, the quick fill simply stays. The effect never breaks.
-- The fill is stored as a separate layer. Real observed pixels always take priority as they come in.
+- **MI-GAN** (28 MB) beat the blur on small test holes. On a real 25% hole it painted a face, or a strange clock-like object.
+- **LaMa** (208 MB, 1.6 s on CPU) invented nothing, but filled the shape with a grey textured blob. That's barely better than the blur, at 7× the size and cost.
+- OpenCV's exemplar inpainting (shift-map, FSR) looked worse than the blur: blocky or smeared.
+
+The start-up capture (§5.3) fixes the cause instead: it shows the camera the real room. The MI-GAN integration is kept as a local patch in case small leftover holes turn out to be worth it.
 
 ### 5.5 Clap detection
 
 Changed from the original snap design during M2: snaps were too small for a 30 fps webcam to see, so detection leaned on the microphone, which needed a very loud snap. A clap is a big, obvious motion that the camera alone can catch.
 
-- **Input:** MediaPipe Pose Landmarker (lite). Per person: shoulders, wrists and knuckles. Palm centre = mean of wrist, index and pinky knuckles.
+- **Input:** MediaPipe Pose Landmarker (lite). Per person: shoulders, plus four points per hand (wrist, pinky, index, thumb). Palm centre = mean of wrist, index and pinky knuckles, used for side and height. The **gap** is the distance between the closest points of the two hands.
 - **Scale:** distances are in **shoulder widths**, so distance from the camera doesn't matter.
 - A clap counts when **all** of these hold:
-  1. Palms **met** (≤ 0.45; motion blur keeps contact from reading as 0),
+  1. The hands **touched**: gap ≤ 0.15 shoulder widths, about 5 cm. It can't be exactly 0, because the hand points sit inside the hand and jitter. (Until 2026-12-08 this was palm centres ≤ 0.45, which let hands stopping ~0.4 apart count; real traces showed claps firing at 0.35–0.42.)
   2. after the gap **shrank by ≥ 0.5** from its widest point in the last 0.4 s,
   3. **closing fast** (≥ 3 shoulder widths/s, timed from the *latest* widest point, since hands often pause before a clap),
   4. at the **same height** (palms ≤ 0.4 shoulder widths apart vertically; stacked forearms aren't a clap),
@@ -164,7 +201,6 @@ out       = alpha · background_plate + (1 − alpha) · frame
 | Video I/O, image ops | `opencv-python` |
 | Segmentation, pose, hands | `mediapipe` (Tasks API) |
 | Optional per-person masks | `ultralytics` YOLOv8n-seg |
-| Optional AI fill | LaMa (via `torch`, MPS) |
 | Config | CLI flags + `config.toml` |
 | Packaging | `pyproject.toml` with an `opencloak` command (`uv tool install .`); M4: PyInstaller `OpenCloak.app` |
 
@@ -175,7 +211,7 @@ out       = alpha · background_plate + (1 − alpha) · frame
 The code is split into a **pure engine** and **adapters**:
 
 - **`core/`**: the engine. Takes frames, masks and body landmarks in; gives the output frame out. Depends only on `numpy` and `opencv`. No camera, window, MediaPipe or threads.
-- **`adapters/`**: everything platform-specific. The camera, MediaPipe, LaMa and the window all live here and feed the engine.
+- **`adapters/`**: everything platform-specific. The camera, MediaPipe and the window all live here and feed the engine.
 
 ```
 opencloak/
@@ -187,11 +223,11 @@ opencloak/
     compositor.py        # blending, transitions, effects
     mask.py              # blob filter, mask history
     engine.py            # step(frame, person_prob, now) -> output frame
+    capture.py           # start-up "step out of frame" countdown
   adapters/
     camera.py            # cv2.VideoCapture + frame timing
     segmentation.py      # MediaPipe selfie / pose (YOLO optional)
     pose.py              # MediaPipe pose landmarks -> Body
-    lama.py              # LaMa background fill (own thread, optional)
   app/
     __main__.py          # desktop app: main loop, window, key handling
     hud.py               # corner hints + debug HUD
@@ -206,7 +242,7 @@ Not planned for now, but the layout above keeps it possible:
 - **Pyodide** runs Python in the browser and ships `numpy` and `opencv-python`, so `core/` could run there unchanged.
 - MediaPipe's JavaScript version would replace the MediaPipe adapter. It passes the same numbers into `core/`.
 - A web page (e.g. Next.js) would only be the shell: camera, canvas and buttons.
-- Caveats: Python in the browser is slower than native, so it would likely run at a lower resolution. LaMa would need a separate browser build (ONNX) or be skipped there.
+- Caveats: Python in the browser is slower than native, so it would likely run at a lower resolution.
 
 ### 5.11 Post-MVP: gestures
 
@@ -235,7 +271,7 @@ The hand-written rules (§5.5) catch most non-claps, but some still slip through
 | **M1** | Body invisibility, single mode | `Space` makes everyone invisible; background learned live; coverage HUD; inpaint fallback; ≥25 fps |
 | **M2** | Clap trigger | Clapping toggles invisibility; < 1 false trigger per 5 min of normal movement (raising hands, gesturing, typing); ≥ 90% of deliberate claps detected |
 | **M3** | Per-person mode | 2–3 people in frame; only the clapper vanishes; stays correct while people walk past each other |
-| **M4** | Polish (stretch) | Shimmer transition, LaMa fill at clap time, recording to MP4/GIF, config file, double-clickable `OpenCloak.app` |
+| **M4** | Polish (stretch) | Start-up background capture, shimmer transition, recording to MP4/GIF, config file, double-clickable `OpenCloak.app` |
 | **M5** | Gestures (post-MVP) | See §5.11. Not scheduled |
 | **M6** | Trained clap classifier (post-MVP) | See §5.12. Rules + learned final check; ≥ 95% claps, < 1 false trigger / 10 min. Not scheduled |
 | **Future** | Browser version | Same `core/` running via Pyodide behind a web page (§5.10). Not scheduled |
@@ -255,15 +291,27 @@ The hand-written rules (§5.5) catch most non-claps, but some still slip through
 | Clap detection misfires or misses (fast motion blur, dim light dropping the camera to 15 fps) | Speed + apart + meet rules; double-clap mode; debug view shows palm gap; `Space` fallback; tunable via config |
 | Pose Landmarker per-person masks too rough | Swap in YOLOv8-seg behind the same mask interface |
 | Performance with pose + segmentation | Pose runs at 640px in a parallel thread (MediaPipe releases the GIL); measured ~40 fps at 720p |
-| Auto exposure / white balance shifts make the background mismatch | Background keeps updating (EMA); option to lock exposure where the camera supports it |
+| Auto exposure / white balance shifts make the background mismatch | Background keeps updating (EMA); exposure match corrects the hidden patch (§5.3) |
 | Shadows stay visible | Accepted limitation (documented) |
 | Camera bumped | `R` to reset; future: detect global motion and auto-reset |
 
 **Decisions from review (2026-12-07):**
 
 - Single-body mode is the default; per-person mode is opt-in.
-- LaMa is in, for resilience, as a background upgrade over the instant fill (§5.4).
+- ~~LaMa is in, as a background upgrade over the instant fill.~~ Dropped on 2026-12-08, see below.
 - The detailed HUD is debug-only; the corner hints are always shown.
 - No virtual-camera output.
 - Trigger is a clap seen by the pose model, not a finger snap with audio (M2 testing: snaps needed to be very loud).
 - Delivery is a Python + OpenCV desktop app. The engine is kept browser-portable for a possible later web version (§5.10).
+
+**Decisions (2026-12-08):**
+
+- A 3 s start-up capture ("step out of the frame"), skippable, replaces AI fill for never-seen spots. AI fill guesses and looked worse than the blur on big holes (§5.4). Supersedes the earlier "no step-out" idea.
+- The start-up capture waits for an empty, still room (no people, nothing moving) before its 3 s countdown.
+- A clap needs the hands to actually touch: closest hand points within 0.15 shoulder widths, not palm centres within 0.45.
+- Exposure match first, then grain match, then shadow hiding, one at a time with a live toggle each. Shadow hiding must run after exposure match, or a camera-wide darkening reads as shadow everywhere.
+- Room-difference mask goes before grain match: fast hands showing was the bigger problem. It may also cover moving shadows; still shadows get learned into the room after a couple of seconds, so a dedicated shadow fix is still on the list.
+- The background learns only pixels that held still since the last frame.
+- Arms come from the pose model too (bands along each confident arm segment), since the segmenter drops outstretched arms and the room-difference mask only reaches 250 px.
+- A pose body counts only where the segmenter also sees a person at its chest; pose alone found people in a bag and a chair.
+- Exposure is measured against a reference frame up to 1 s old, not frame to frame (rounding errors piled up live). The room-difference mask ignores lighting-like changes.
