@@ -1,6 +1,6 @@
 # OpenCloak repo rules
 
-Snap your fingers, your body goes invisible. Python + OpenCV + MediaPipe desktop app.
+Clap your hands, your body goes invisible. Python + OpenCV + MediaPipe desktop app.
 The plan and decisions live in [docs/PRD.md](docs/PRD.md). Read it before starting a milestone, and update it when a decision changes.
 
 ## Commits
@@ -18,8 +18,8 @@ The plan and decisions live in [docs/PRD.md](docs/PRD.md). Read it before starti
 - **Python 3.11+**, managed with `uv`. Format and lint with `ruff`. Tests with `pytest`.
 - Type hints on public functions.
 - Keep the split from PRD §5.9:
-  - `core/` is the engine and imports only `numpy` and `opencv`. No camera, window, MediaPipe, microphone, threads or file I/O there.
-  - `adapters/` holds platform stuff (camera, MediaPipe, audio, LaMa).
+  - `core/` is the engine and imports only `numpy` and `opencv`. No camera, window, MediaPipe, threads or file I/O there.
+  - `adapters/` holds platform stuff (camera, MediaPipe, LaMa).
   - `app/` is the desktop shell (window, keys, HUD).
 - Tunable numbers (thresholds, window sizes, alphas) go in one config, not scattered as magic numbers.
 

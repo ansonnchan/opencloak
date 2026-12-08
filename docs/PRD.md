@@ -8,18 +8,18 @@
 
 ## 1. Summary
 
-OpenCloak is a real-time webcam effect: **snap your fingers and your whole body turns invisible.** The background behind you shows through, as if you were never there. Snap again to come back.
+OpenCloak is a real-time webcam effect: **clap your hands and your whole body turns invisible.** The background behind you shows through, as if you were never there. Clap again to come back.
 
 Unlike the classic "invisibility cloak" demos, it needs no colored cloth, no green screen and no "everyone step out of frame" setup step. The app learns the background on its own while people are in the shot, and uses person segmentation to find bodies.
 
-The advanced mode supports multiple people: **only the person who snapped disappears**, and the others stay visible.
+The advanced mode supports multiple people: **only the person who clapped disappears**, and the others stay visible.
 
 ## 2. Goals
 
 - **G1:** Whole-body invisibility from a webcam, using person segmentation (no cloth).
-- **G2:** Triggered by a finger snap, detected from audio plus hand pose.
+- **G2:** Triggered by a clap, detected from body pose (no microphone).
 - **G3:** No setup step. The background is learned live while people are in frame.
-- **G4:** Multi-person mode where only the snapper vanishes and stays invisible as they move.
+- **G4:** Multi-person mode where only the clapper vanishes and stays invisible as they move.
 - **G5:** Works anywhere with a fixed camera: rooms, offices, outdoors.
 - **G6:** Runs in real time on a MacBook: ≥15 fps at 720p with the full pipeline, ≥25 fps for one person.
 
@@ -38,18 +38,18 @@ The advanced mode supports multiple people: **only the person who snapped disapp
 
 1. The user launches OpenCloak with the laptop or camera on a stable surface: by running the `opencloak` command, or (M4) by double-clicking `OpenCloak.app`.
 2. A window opens with the live feed. Two small, always-visible hint labels sit in the corners:
-   - **bottom-left:** "Snap or press Space to vanish"
+   - **bottom-left:** "Clap or press Space to vanish"
    - **bottom-right:** "R: reset background"
 3. If background coverage is low, a short hint appears: *"Move around a bit to reveal the background."* (The detailed HUD with coverage %, fps and masks is debug-only; see `D`.)
-4. A person **snaps**. After a short shimmer or fade (about 300 ms), their body disappears and the background shows through.
+4. A person **claps**. After a short shimmer or fade (about 300 ms), their body disappears and the background shows through.
 5. The invisible person can walk around and stays invisible. Anything they uncover makes the background more complete.
-6. The person **snaps again** and fades back in.
+6. The person **claps again** and fades back in.
 
 ### Controls (keyboard fallbacks)
 
 | Key | Action |
 |---|---|
-| `Space` | Toggle invisibility (debug/fallback for the snap) |
+| `Space` | Toggle invisibility (fallback for the clap) |
 | `M` | Switch mode: single body / per-person |
 | `R` | Reset the learned background |
 | `D` | Debug HUD (coverage %, masks, skeletons, coverage map, fps). Off by default |
@@ -60,7 +60,7 @@ The advanced mode supports multiple people: **only the person who snapped disapp
 ### Modes
 
 - **Single body (default):** all detected people turn invisible together. Simple and robust.
-- **Per-person (opt-in, M3):** only the person whose hand made the snap turns invisible. Each person toggles separately. Enabled with `M` or a flag.
+- **Per-person (opt-in, M3):** only the person who clapped turns invisible. Each person toggles separately. Enabled with `M` or a flag.
 
 ## 5. Technical design
 
@@ -71,9 +71,7 @@ camera frame
    │
    ├──► Person segmentation ──► person masks (one per person in M3)
    │
-   ├──► Hand landmarks ─┐
-   │                    ├──► Snap detector ──► "person X snapped"
-   ├──► Audio stream ───┘
+   ├──► Pose landmarks ──► Clap detector ──► "person X clapped"
    │
    ├──► Background model (update only pixels with no person on them)
    │
@@ -105,9 +103,9 @@ The key idea is to **learn the background only where nobody is standing.**
 
 Some pixels may never have been seen, like the area behind someone who hasn't moved.
 
-Two-stage fill, so the snap never waits on the slow model:
+Two-stage fill, so the clap never waits on the slow model:
 
-1. **Instant:** `cv2.inpaint` (Telea) on the unseen region, ready the moment someone snaps. Fast, slightly smeary.
+1. **Instant:** a push-pull fill (blends the known pixels around the hole into a smooth gradient), ready the moment someone claps. Fast, soft and blurry. (Replaced `cv2.inpaint`, which left streaks and a dark ring on large holes.)
 2. **Upgrade:** LaMa inpainting runs **in the background** on the stored background image (not on every frame). When it finishes, its result fades in over the quick fill. Expected cost is about 0.3–1 s on Apple Silicon.
 
 Rules:
@@ -116,21 +114,29 @@ Rules:
 - If LaMa is unavailable or too slow, the quick fill simply stays. The effect never breaks.
 - The fill is stored as a separate layer. Real observed pixels always take priority as they come in.
 
-### 5.5 Snap detection
+### 5.5 Clap detection
 
-A snap counts only when **audio and hand pose agree**:
+Changed from the original snap design during M2: snaps were too small for a 30 fps webcam to see, so detection leaned on the microphone, which needed a very loud snap. A clap is a big, obvious motion that the camera alone can catch.
 
-1. **Audio onset (when):** using `sounddevice` at 44.1 kHz in about 10 ms blocks, look for a sharp energy spike concentrated around 2–5 kHz with a fast decay (< 50 ms). Thresholds adapt to the room's noise level.
-2. **Hand motion (who):** MediaPipe Hand Landmarker tracks up to 6 hands. Each hand keeps a short history of the thumb-tip to middle-finger-tip distance (normalized by hand size). A snap looks like a **pinch (distance small) followed by a fast release** within the window.
-3. **Match:** if an audio onset falls within ±200 ms of a pinch-release on a hand, it's a snap by that hand.
-4. **Cooldown:** ignore new snaps from the same person for 1 s to prevent double toggles.
+- **Input:** MediaPipe Pose Landmarker (lite). Per person: shoulders, wrists and knuckles. Palm centre = mean of wrist, index and pinky knuckles.
+- **Scale:** distances are in **shoulder widths**, so distance from the camera doesn't matter.
+- A clap counts when **all** of these hold:
+  1. Palms **met** (≤ 0.45; motion blur keeps contact from reading as 0),
+  2. after the gap **shrank by ≥ 0.5** from its widest point in the last 0.4 s,
+  3. **closing fast** (≥ 3 shoulder widths/s, timed from the *latest* widest point, since hands often pause before a clap),
+  4. at the **same height** (palms ≤ 0.4 shoulder widths apart vertically; stacked forearms aren't a clap),
+  5. and **didn't pass each other** in the next 0.15 s. The detector remembers which side each palm was on while apart; if that flips by more than 0.15 shoulder widths, the arms crossed. Palms that clap stop at contact. This adds ~0.15 s before the toggle, still inside the 300 ms target.
+  - (First version required palms ≥ 1.0 apart beforehand; it missed natural claps, which start 0.5–0.8 apart.)
+- Hands must separate again (≥ 0.6) before the same person can clap again; plus a 1 s global cooldown.
+- **Rejected by design:** raising one hand (gap only grows), rubbing hands, steepling fingers or fidgeting (no big drop), slowly joining hands (too slow), crossing arms (palms pass each other), stacked forearms (different heights).
+- **Tuning data:** with `--debug`, every frame's palm gap, side and height difference per person, plus clap/reject events, go to `output/clap-trace-*.csv`. Pressing `Space` right after a missed clap marks it in the trace.
+- **Modes (`--clap`):** `single` (default), `double` (two claps within 0.7 s, for when single claps misfire), `off` (keys only). `Space` always works.
+- Bodies whose shoulders the model isn't sure about (visibility < 0.5) are ignored.
 
-Fallbacks: config flags `--snap=audio` (audio only, toggles everyone in single mode) and `--snap=hand` (vision only, for noisy rooms). `Space` always works.
+### 5.6 Matching the clapper to a person (per-person mode)
 
-### 5.6 Matching the snapper to a person (per-person mode)
-
-- Match the snapping hand to a skeleton by the distance between the hand's wrist and that skeleton's left or right wrist. Pick the nearest within a threshold.
-- **Tracking:** give each person a stable ID and match them frame to frame by how much their masks overlap (with skeleton center distance as a tiebreak). This is enough for ≤3 people.
+- The pose model already gives one skeleton per person, so the clapper is simply the skeleton whose palms met. No hand-to-body matching needed.
+- **Tracking:** each person keeps a stable ID, matched frame to frame by shoulder midpoint (done in M2). M3 adds mask overlap as a tiebreak.
 - Invisibility is stored **per track ID**, so the right person stays invisible as everyone moves.
 - If a track is lost for < 1 s, keep its state (handles brief occlusion or leaving the frame edge).
 
@@ -154,7 +160,6 @@ out       = alpha · background_plate + (1 − alpha) · frame
 | Language | Python 3.11+ |
 | Video I/O, image ops | `opencv-python` |
 | Segmentation, pose, hands | `mediapipe` (Tasks API) |
-| Audio | `sounddevice`, `numpy` (FFT/band energy) |
 | Optional per-person masks | `ultralytics` YOLOv8n-seg |
 | Optional AI fill | LaMa (via `torch`, MPS) |
 | Config | CLI flags + `config.toml` |
@@ -166,22 +171,23 @@ out       = alpha · background_plate + (1 − alpha) · frame
 
 The code is split into a **pure engine** and **adapters**:
 
-- **`core/`**: the engine. Takes frames, masks, hand points and audio events in; gives the output frame out. Depends only on `numpy` and `opencv`. No camera, window, MediaPipe, microphone or threads.
-- **`adapters/`**: everything platform-specific. The camera, MediaPipe, microphone, LaMa and the window all live here and feed the engine.
+- **`core/`**: the engine. Takes frames, masks and body landmarks in; gives the output frame out. Depends only on `numpy` and `opencv`. No camera, window, MediaPipe or threads.
+- **`adapters/`**: everything platform-specific. The camera, MediaPipe, LaMa and the window all live here and feed the engine.
 
 ```
 opencloak/
   core/                  # pure engine: numpy + opencv only
     background.py        # background model, coverage, quick fill
-    snap.py              # pinch-release + audio-onset fusion (works on numbers, not devices)
+    body.py              # pose landmarks: shoulders, palms, hand gap
+    clap.py              # clap detection + per-person tracking
     tracking.py          # per-person IDs + invisibility state
     compositor.py        # blending, transitions, effects
-    engine.py            # step(frame, masks, hands, audio_events, now) -> output frame
+    mask.py              # blob filter, mask history
+    engine.py            # step(frame, person_prob, now) -> output frame
   adapters/
     camera.py            # cv2.VideoCapture + frame timing
     segmentation.py      # MediaPipe selfie / pose (YOLO optional)
-    hands.py             # MediaPipe hand landmarks
-    audio.py             # sounddevice stream -> onset events (own thread)
+    pose.py              # MediaPipe pose landmarks -> Body
     lama.py              # LaMa background fill (own thread, optional)
   app/
     __main__.py          # desktop app: main loop, window, key handling
@@ -195,25 +201,47 @@ tests/                   # core/ is unit-testable with recorded frames and masks
 Not planned for now, but the layout above keeps it possible:
 
 - **Pyodide** runs Python in the browser and ships `numpy` and `opencv-python`, so `core/` could run there unchanged.
-- MediaPipe's JavaScript version would replace the MediaPipe adapter, and the browser's microphone API would replace `sounddevice`. Both pass the same numbers into `engine.step`.
+- MediaPipe's JavaScript version would replace the MediaPipe adapter. It passes the same numbers into `core/`.
 - A web page (e.g. Next.js) would only be the shell: camera, canvas and buttons.
 - Caveats: Python in the browser is slower than native, so it would likely run at a lower resolution. LaMa would need a separate browser build (ONNX) or be skipped there.
+
+### 5.11 Post-MVP: gestures
+
+Ideas for giving gestures more meaning once the clap is solid. Not committed to.
+
+- **Double clap = a second action**, e.g. reset the background, switch single/per-person mode, or cycle the effect (invisible → ghostly see-through → shimmer).
+  - **Catch:** if a double clap means something else, a single clap must wait out the double-clap window (~0.7 s) before toggling, to be sure no second clap is coming. That adds lag to the main effect.
+  - Ways around it: toggle immediately and let a quick second clap *undo* it and do the other action instead; or give the second action its own gesture.
+- **Other gestures the pose model can already see:** both arms raised (reveal everyone), a wave (single person reappears), arms crossed (freeze the background).
+- **Reliability ideas, if claps still misfire after tuning:** require the gap to bounce back open after contact (a real clap rebounds; joined hands stay together), or use both palm speed and wrist speed. The bigger fix is §5.12.
+
+### 5.12 Post-MVP: trained clap classifier
+
+The hand-written rules (§5.5) catch most non-claps, but some still slip through in real use. Next step for reliability is to **learn** what a clap looks like instead of hand-tuning thresholds. Sound stays the last resort.
+
+- **Data:** the `--debug` clap trace already records per-frame palm gap, side and height per person, with clap/reject events and `Space` marking missed claps. Extend it to save short windows of raw pose landmarks (both arms + shoulders, ~0.6 s around each palm meeting), labelled clap / not-clap. Record deliberate claps plus the near-misses that fooled the rules: crossing arms, rubbing hands, gesturing, high-fives with yourself, someone else walking past.
+- **Model:** small and fast, since it runs only when the rules see palms meet (not every frame): logistic regression or a tiny MLP over normalized features (gap, side, height, speeds, elbow angles over the window). Train offline (`scripts/`, scikit-learn as a dev-only dependency), export the weights as a small `.npz` so `core/` keeps running on numpy alone.
+- **Pipeline:** rules stay as a cheap first gate (palms met fast); the classifier makes the final call on each candidate. Fall back to rules-only if the weights file is missing.
+- **Done when:** on a held-out recording, ≥ 95% of claps detected and < 1 false trigger per 10 min of normal movement, including arm crossing.
+- **Two people:** each person's palms come from their own skeleton, so two people's hands can't combine into a clap by design. The risk is the pose model swapping limbs when people overlap; include overlapping-people clips in the training data.
 
 ## 6. Milestones
 
 | # | Milestone | Done when |
 |---|---|---|
 | **M1** | Body invisibility, single mode | `Space` makes everyone invisible; background learned live; coverage HUD; inpaint fallback; ≥25 fps |
-| **M2** | Snap trigger | Snapping toggles invisibility; < 1 false trigger per 5 min of normal talking/typing; ≥ 80% of deliberate snaps detected |
-| **M3** | Per-person mode | 2–3 people in frame; only the snapper vanishes; stays correct while people walk past each other |
-| **M4** | Polish (stretch) | Shimmer transition, LaMa fill at snap time, recording to MP4/GIF, config file, double-clickable `OpenCloak.app` |
+| **M2** | Clap trigger | Clapping toggles invisibility; < 1 false trigger per 5 min of normal movement (raising hands, gesturing, typing); ≥ 90% of deliberate claps detected |
+| **M3** | Per-person mode | 2–3 people in frame; only the clapper vanishes; stays correct while people walk past each other |
+| **M4** | Polish (stretch) | Shimmer transition, LaMa fill at clap time, recording to MP4/GIF, config file, double-clickable `OpenCloak.app` |
+| **M5** | Gestures (post-MVP) | See §5.11. Not scheduled |
+| **M6** | Trained clap classifier (post-MVP) | See §5.12. Rules + learned final check; ≥ 95% claps, < 1 false trigger / 10 min. Not scheduled |
 | **Future** | Browser version | Same `core/` running via Pyodide behind a web page (§5.10). Not scheduled |
 
 ## 7. Success metrics (informal)
 
 - Invisible people look convincing at a glance on a typical indoor scene (no obvious halo, few holes).
 - Background coverage reaches ≥ 90% within 10 s of normal movement.
-- Snap → visible effect starts within 300 ms.
+- Clap → visible effect starts within 300 ms.
 - Friends say "whoa" at least once.
 
 ## 8. Risks and open questions
@@ -221,9 +249,9 @@ Not planned for now, but the layout above keeps it possible:
 | Risk | Mitigation |
 |---|---|
 | Segmentation misses hair or hands, or flickers | Expand + soften the mask; smooth the mask over a few frames |
-| Snap detection unreliable (webcam blur at 30 fps, noisy rooms) | Fuse audio + hand; adaptive thresholds; `Space` fallback; tunable via config |
+| Clap detection misfires or misses (fast motion blur, dim light dropping the camera to 15 fps) | Speed + apart + meet rules; double-clap mode; debug view shows palm gap; `Space` fallback; tunable via config |
 | Pose Landmarker per-person masks too rough | Swap in YOLOv8-seg behind the same mask interface |
-| Performance with pose + hands + audio + segmentation | Run hands at half resolution / every other frame; audio on its own thread; measure early in M1 |
+| Performance with pose + segmentation | Pose runs at 640px in a parallel thread (MediaPipe releases the GIL); measured ~40 fps at 720p |
 | Auto exposure / white balance shifts make the background mismatch | Background keeps updating (EMA); option to lock exposure where the camera supports it |
 | Shadows stay visible | Accepted limitation (documented) |
 | Camera bumped | `R` to reset; future: detect global motion and auto-reset |
@@ -234,4 +262,5 @@ Not planned for now, but the layout above keeps it possible:
 - LaMa is in, for resilience, as a background upgrade over the instant fill (§5.4).
 - The detailed HUD is debug-only; the corner hints are always shown.
 - No virtual-camera output.
+- Trigger is a clap seen by the pose model, not a finger snap with audio (M2 testing: snaps needed to be very loud).
 - Delivery is a Python + OpenCV desktop app. The engine is kept browser-portable for a possible later web version (§5.10).
