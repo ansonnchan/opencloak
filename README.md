@@ -20,9 +20,12 @@ Move around for a few seconds so it can learn the background, then **clap** (kee
 |---|---|
 | `Space` | Vanish / reappear (same as a clap) |
 | `R` | Reset the learned background (e.g. after moving the camera) |
-| `D` | Debug HUD (fps, background coverage, masks) |
+| `M` | Switch between everyone vanishing and per-person (only whoever claps) |
+| `D` | Debug HUD (fps, background coverage, masks, person ids) |
 | `S` | Save a screenshot to `output/` |
 | `Q` / `Esc` | Quit |
+
+`--per-person` starts in per-person mode: with several people in frame, only whoever claps vanishes, and `Space` hides or reveals everyone. Up to 3 people.
 
 `--clap double` needs two quick claps, if single claps trigger by accident. `--clap off` uses the keyboard only.
 

@@ -81,7 +81,8 @@ camera frame
 ### 5.2 Person segmentation
 
 - **Single-body mode:** MediaPipe Selfie Segmentation (fast, one combined mask).
-- **Per-person mode:** MediaPipe Pose Landmarker with `num_poses=3` and `output_segmentation_masks=True`. This gives one skeleton and one mask per person.
+- **Per-person mode:** MediaPipe Pose Landmarker with `num_poses=3` and `output_segmentation_masks=True` gives one skeleton and one rough mask per person.
+  - The selfie mask has the tight outline but can't tell people apart, so each selfie pixel is given to the **nearest pose mask** (distance transforms at ¼ scale), within 40 px. Each person also keeps their own pose mask in case the selfie model missed them. Selfie pixels no pose claims stay visible.
   - Alternative if its quality falls short: YOLOv8n-seg via `ultralytics` (person class only, runs on MPS).
 - **Mask cleanup:** threshold, expand the mask by about 8–12 px to cover the outline segmentation misses (prevents halos), then soften the edges with a Gaussian blur for alpha blending.
 
@@ -136,9 +137,11 @@ Changed from the original snap design during M2: snaps were too small for a 30 f
 ### 5.6 Matching the clapper to a person (per-person mode)
 
 - The pose model already gives one skeleton per person, so the clapper is simply the skeleton whose palms met. No hand-to-body matching needed.
-- **Tracking:** each person keeps a stable ID, matched frame to frame by shoulder midpoint (done in M2). M3 adds mask overlap as a tiebreak.
+- **Tracking:** `core/tracking.py` gives each person a stable ID, matched frame to frame by shoulder midpoint. Bodies are tracked even when their shoulders are unclear (they just can't clap), so an invisible person who turns sideways keeps their ID.
 - Invisibility is stored **per track ID**, so the right person stays invisible as everyone moves.
-- If a track is lost for < 1 s, keep its state (handles brief occlusion or leaving the frame edge).
+- If a track is lost for < 1 s, it keeps its ID and state. After 5 s gone, its invisibility is forgotten.
+- `Space` in per-person mode hides everyone present, or brings everyone back if they're all hidden.
+- **Performance:** per-person mode waits for this frame's pose before drawing (masks must line up), ~26 fps vs ~40 fps in everyone mode on an M-series MacBook.
 
 ### 5.7 Compositing
 
