@@ -1,0 +1,23 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+
+# model weights (downloaded by script)
+models/
+
+# recordings, screenshots, debug dumps
+output/
+
+# local config
+config.local.toml
+
+# os / editor
+.DS_Store
+.vscode/
+.idea/
