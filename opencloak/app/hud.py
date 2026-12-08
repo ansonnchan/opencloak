@@ -92,3 +92,13 @@ def draw_debug(
     _thumb(img, seen.astype(np.uint8) * 255, 0, "seen")
     if alpha is not None:
         _thumb(img, (alpha * 255).astype(np.uint8), 1, "mask")
+
+
+def draw_capture(img: np.ndarray, title: str, sub: str) -> None:
+    h, w = img.shape[:2]
+    # dim a band so the prompt reads over any room
+    band = img[h // 2 - 70 : h // 2 + 50]
+    band[:] = (band * 0.45).astype(np.uint8)
+    big = 1.4
+    _text(img, title, ((w - _width(title, big)) // 2, h // 2 - 10), big)
+    _text(img, sub, ((w - _width(sub)) // 2, h // 2 + 30))

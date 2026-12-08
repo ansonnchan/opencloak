@@ -33,6 +33,14 @@ class Config:
     transition_s: float = 0.3
     # below this coverage, hint the user to move around
     low_coverage: float = 0.85
+    # start-up capture: the room must stay empty and still this long; restarts if not
+    capture_countdown_s: float = 3.0
+    # a pixel changed by more than this (0-255, after a slight blur) between frames is moving
+    motion_level: int = 25
+    # more than this share of moving pixels means something is moving (a pet, a door)
+    motion_frac: float = 0.003
+    # how long "got it" stays up
+    capture_done_s: float = 2.0
 
 
 DEFAULT = Config()

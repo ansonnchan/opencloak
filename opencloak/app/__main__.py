@@ -12,11 +12,13 @@ import cv2  # noqa: E402
 from opencloak.adapters.camera import Camera  # noqa: E402
 from opencloak.adapters.pose import PoseDetector  # noqa: E402
 from opencloak.adapters.segmentation import PersonSegmenter  # noqa: E402
-from opencloak.app.hud import draw_bodies, draw_debug, draw_hints  # noqa: E402
+from opencloak.app.hud import draw_bodies, draw_capture, draw_debug, draw_hints  # noqa: E402
 from opencloak.app.trace import ClapTrace  # noqa: E402
+from opencloak.core.capture import Phase, StartCapture  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
 from opencloak.core.config import ClapConfig, Config  # noqa: E402
 from opencloak.core.engine import Engine  # noqa: E402
+from opencloak.core.motion import MotionMeter  # noqa: E402
 from opencloak.core.tracking import PersonTracker  # noqa: E402
 
 WINDOW = "OpenCloak"
@@ -41,6 +43,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="only the person who claps vanishes (toggle with M)",
     )
+    p.add_argument(
+        "--no-capture",
+        action="store_true",
+        help="skip the start-up countdown; learn the background only as you move",
+    )
     return p.parse_args()
 
 
@@ -63,6 +70,10 @@ def main() -> None:
     last = t0
     # started with --debug: record palm gaps so thresholds can be tuned from real claps
     trace = ClapTrace(OUTPUT) if args.debug else None
+    capture = StartCapture(t0, cfg)
+    motion = MotionMeter(cfg)
+    if args.no_capture:
+        capture.skip(t0)
 
     with Camera(args.camera, args.width, args.height, mirror=not args.no_mirror) as cam:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -90,6 +101,9 @@ def main() -> None:
 
             # in everyone mode a clap shows from the next frame; 30 ms late is invisible
             claps = clapper.update(now, bodies, ids)
+            if capture.phase is not Phase.DONE:
+                # walking out of frame can look like a clap; nothing to vanish into yet anyway
+                claps = []
             if per_person:
                 for clap in claps:
                     engine.toggle(clap.person_id)
@@ -124,12 +138,33 @@ def main() -> None:
                 fps = 0.9 * fps + 0.1 * (1 / dt) if fps else 1 / dt
 
             view = res.frame.copy() if res.frame is frame else res.frame
-            notice = (
-                "Move around a bit to reveal the background"
-                if res.coverage < cfg.low_coverage
-                else None
-            )
-            draw_hints(view, res.invisible, mode != ClapMode.OFF, notice, per_person)
+            phase = capture.phase
+            if phase is not Phase.DONE:
+                # people via segmentation and pose; anything else moving (a pet) via frame diff
+                person = res.person_frac > 0 or bool(bodies)
+                phase = capture.update(now, not person and not motion.moving(frame))
+            if phase is Phase.WAITING:
+                draw_capture(
+                    view,
+                    "Step out of the frame",
+                    "capture starts once nobody's in view   (Space: skip)",
+                )
+            elif phase is Phase.COUNTDOWN:
+                draw_capture(
+                    view,
+                    f"Capturing background  {capture.seconds_left}",
+                    "stay out of the frame   (Space: skip)",
+                )
+            else:
+                if capture.just_done(now):
+                    how = "clap" if mode != ClapMode.OFF else "press Space"
+                    draw_capture(view, "Got it!", f"come back and {how} to vanish")
+                notice = (
+                    "Move around a bit to reveal the background"
+                    if res.coverage < cfg.low_coverage
+                    else None
+                )
+                draw_hints(view, res.invisible, mode != ClapMode.OFF, notice, per_person)
             if debug:
                 draw_debug(
                     view,
@@ -146,6 +181,8 @@ def main() -> None:
             key = cv2.waitKey(1) & 0xFF
             if key in (ord("q"), 27):
                 break
+            elif key == ord(" ") and capture.phase is not Phase.DONE:
+                capture.skip(time.monotonic())
             elif key == ord(" "):
                 if per_person:
                     engine.toggle_people(ids)
@@ -156,6 +193,10 @@ def main() -> None:
                     trace.event(time.monotonic() - t0, None, "space")
             elif key == ord("r"):
                 engine.reset_background()
+                capture.restart(time.monotonic())
+                # everyone visible while capturing, so you can see you're still in view
+                engine.invisible = False
+                engine.invisible_ids.clear()
             elif key == ord("d"):
                 debug = not debug
             elif key == ord("m"):

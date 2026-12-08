@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 
+import cv2
 import numpy as np
 
 from opencloak.core.background import BackgroundModel
@@ -22,6 +23,8 @@ class StepResult:
     seen: np.ndarray
     # per-person mode: ids currently invisible
     invisible_ids: set[int] = field(default_factory=set)
+    # share of the frame segmented as people (after dropping specks)
+    person_frac: float = 0.0
 
 
 class Engine:
@@ -108,6 +111,7 @@ class Engine:
             alpha,
             self.background.seen,
             present,
+            cv2.countNonZero(person.view(np.uint8)) / person.size,
         )
 
     def _everyone_alpha(self, dist: np.ndarray) -> np.ndarray | None:
