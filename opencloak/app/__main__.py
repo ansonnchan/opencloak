@@ -1,5 +1,6 @@
 import argparse
 import os
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -31,7 +32,8 @@ from opencloak.core.motion import MotionMeter  # noqa: E402
 from opencloak.core.tracking import PersonTracker  # noqa: E402
 
 WINDOW = "OpenCloak"
-OUTPUT = Path("output")
+# the .app starts in /, which isn't writable; a terminal run keeps files next to the repo
+OUTPUT = Path.home() / "Movies" / "OpenCloak" if getattr(sys, "frozen", False) else Path("output")
 
 
 def parse_args() -> argparse.Namespace:
@@ -272,7 +274,7 @@ def main() -> None:
                 else:
                     recorder.start(time.monotonic(), frame.shape[:2])
             elif key == ord("s"):
-                OUTPUT.mkdir(exist_ok=True)
+                OUTPUT.mkdir(parents=True, exist_ok=True)
                 path = OUTPUT / f"opencloak-{time.strftime('%Y%m%d-%H%M%S')}.png"
                 cv2.imwrite(str(path), res.frame)
                 print(f"saved {path}")

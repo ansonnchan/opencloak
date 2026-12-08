@@ -8,7 +8,7 @@ class ClapTrace:
     to a CSV for tuning."""
 
     def __init__(self, folder: Path):
-        folder.mkdir(exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
         self.path = folder / f"clap-trace-{time.strftime('%Y%m%d-%H%M%S')}.csv"
         self._file = self.path.open("w", newline="")
         self._csv = csv.writer(self._file)

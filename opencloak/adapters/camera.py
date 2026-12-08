@@ -1,11 +1,26 @@
+import time
+
 import cv2
 import numpy as np
 
 
 class Camera:
-    def __init__(self, index: int = 0, width: int = 1280, height: int = 720, mirror: bool = True):
+    def __init__(
+        self,
+        index: int = 0,
+        width: int = 1280,
+        height: int = 720,
+        mirror: bool = True,
+        wait_s: float = 30.0,
+    ):
         self.mirror = mirror
         self._cap = cv2.VideoCapture(index)
+        # on first launch macOS shows the camera prompt and the open fails meanwhile; once
+        # allowed, a fresh open works, so keep trying while the user answers
+        deadline = time.monotonic() + wait_s
+        while not self._cap.isOpened() and time.monotonic() < deadline:
+            time.sleep(0.5)
+            self._cap = cv2.VideoCapture(index)
         if not self._cap.isOpened():
             raise RuntimeError(
                 f"can't open camera {index}. On macOS, allow camera access for your terminal "
