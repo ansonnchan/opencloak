@@ -62,5 +62,18 @@ class Body:
         dy = abs(self.palm(True)[1] - self.palm(False)[1])
         return float(dy / max(self.shoulder_width, 1e-6))
 
+    def on_person(self, person_prob: np.ndarray, threshold: float) -> bool:
+        """Does the segmenter also see a person at this body's chest?"""
+        # the pose model now and then finds a "person" in a bag or a chair; the segmenter
+        # rarely does, so a body only counts if both agree
+        h, w = person_prob.shape
+        mid = self.shoulder_mid
+        for down in (0.0, 0.5):  # neck, then mid-chest
+            x = int(np.clip(mid[0], 0, w - 1))
+            y = int(np.clip(mid[1] + down * self.shoulder_width, 0, h - 1))
+            if person_prob[y, x] >= threshold:
+                return True
+        return False
+
     def shoulders_visible(self, min_visibility: float) -> bool:
         return bool(self.visibility[[L_SHOULDER, R_SHOULDER]].min() >= min_visibility)

@@ -107,7 +107,7 @@ def main() -> None:
                 # everyone mode doesn't need this frame's pose to draw it (~40 vs ~30 fps)
                 # this frame's pose isn't in yet; last frame's arms are ~33 ms old, inside the band
                 res = engine.step(frame, prob, now, arms=arms_of(last_bodies, frame.shape[:2]))
-            bodies = pose_job.result()
+            bodies = [b for b in pose_job.result() if b.on_person(prob, cfg.mask_threshold)]
             last_bodies = bodies
             ids = tracker.update(now, bodies)
 
