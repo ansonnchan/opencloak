@@ -15,6 +15,8 @@ class Body:
 
     points: np.ndarray  # (33, 2)
     visibility: np.ndarray  # (33,)
+    # this person's segmentation (HxW float, full frame), when the pose model provides it
+    mask: np.ndarray | None = None
 
     @property
     def shoulder_mid(self) -> np.ndarray:
