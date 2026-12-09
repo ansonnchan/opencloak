@@ -171,3 +171,14 @@ def arm_mask(
                 centre = tuple(int(v) for v in np.round(b.palm(left)))
                 cv2.circle(out, centre, max(1, round(hand * sw)), 1, -1)
     return out.view(bool)
+
+
+def body_masks(bodies: list[Body], shape: tuple[int, int], threshold: float) -> np.ndarray:
+    """Union of the pose model's own per-person masks. HxW bool."""
+    # the selfie segmenter is tuned for head-and-shoulders framing and can drop legs or arms
+    # at the sides; held still, those would be learned into the room and never vanish
+    out = np.zeros(shape, bool)
+    for b in bodies:
+        if b.mask is not None and b.mask.shape == shape:
+            out |= b.mask > threshold
+    return out

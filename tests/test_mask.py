@@ -5,6 +5,7 @@ from opencloak.core.mask import (
     MaskHistory,
     ShadowRule,
     arm_mask,
+    body_masks,
     drop_small_blobs,
     near_differences,
     shadow_like,
@@ -171,3 +172,21 @@ def test_room_diff_hides_a_soft_shadow_only_when_asked():
     assert not near_differences(frame, plate, person, seen, 30, 250).any()
     got = near_differences(frame, plate, person, seen, 30, 250, shadow=RULE)
     assert got[24:76, 74:96].all()
+
+
+def test_body_masks_join_everyone_the_pose_model_sees():
+    a = np.zeros((10, 20), np.float32)
+    a[2:5, 2:5] = 0.9
+    b = np.zeros((10, 20), np.float32)
+    b[2:5, 12:15] = 0.3
+    pts, vis = np.zeros((33, 2), np.float32), np.ones(33, np.float32)
+    m = body_masks([Body(pts, vis, a), Body(pts, vis, b), Body(pts, vis)], (10, 20), 0.5)
+    assert m[2:5, 2:5].all()
+    # unsure pixels and bodies without a mask add nothing
+    assert m.sum() == 9
+
+
+def test_body_masks_skip_a_mask_from_another_frame_size():
+    pts, vis = np.zeros((33, 2), np.float32), np.ones(33, np.float32)
+    old = Body(pts, vis, np.ones((5, 5), np.float32))
+    assert not body_masks([old], (10, 20), 0.5).any()

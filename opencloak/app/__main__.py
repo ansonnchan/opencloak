@@ -27,7 +27,7 @@ from opencloak.app.trace import ClapTrace  # noqa: E402
 from opencloak.core.capture import Phase, StartCapture  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
 from opencloak.core.engine import Engine  # noqa: E402
-from opencloak.core.mask import arm_mask  # noqa: E402
+from opencloak.core.mask import arm_mask, body_masks  # noqa: E402
 from opencloak.core.motion import MotionMeter  # noqa: E402
 from opencloak.core.tracking import PersonTracker  # noqa: E402
 
@@ -95,6 +95,12 @@ def main() -> None:
             return None
         return arm_mask(bodies, shape, cfg.arm_width, cfg.arm_hand, cfg.arm_min_visibility)
 
+    def pose_mask(bodies: list, shape: tuple[int, int]):
+        # everyone mode: the pose model's body masks catch legs and arms the segmenter drops
+        bodies_m = body_masks(bodies, shape, cfg.mask_threshold)
+        arms = arms_of(bodies, shape)
+        return bodies_m if arms is None else bodies_m | arms
+
     t0 = time.monotonic()
     last = t0
     # started with --debug: record palm gaps so thresholds can be tuned from real claps
@@ -125,8 +131,8 @@ def main() -> None:
             res = None
             if not per_person:
                 # everyone mode doesn't need this frame's pose to draw it (~40 vs ~30 fps)
-                # this frame's pose isn't in yet; last frame's arms are ~33 ms old, inside the band
-                res = engine.step(frame, prob, now, arms=arms_of(last_bodies, frame.shape[:2]))
+                # this frame's pose isn't in yet; last frame's is ~33 ms old, inside the band
+                res = engine.step(frame, prob, now, arms=pose_mask(last_bodies, frame.shape[:2]))
             bodies = [b for b in pose_job.result() if b.on_person(prob, cfg.mask_threshold)]
             last_bodies = bodies
             ids = tracker.update(now, bodies)

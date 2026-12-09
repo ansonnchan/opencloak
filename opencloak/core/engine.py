@@ -90,7 +90,8 @@ class Engine:
     ) -> StepResult:
         """frame: HxWx3 uint8. person_prob: HxW float in [0, 1] covering everyone.
         people: per-person mode only, person id -> that person's HxW mask probability.
-        arms: HxW bool arm bands from pose (see arm_mask), added to the person mask."""
+        arms: HxW bool from pose (arm bands, and in everyone mode its body masks), added to
+        the person mask."""
         cfg = self.cfg
         person = drop_small_blobs(person_prob > cfg.mask_threshold, cfg.min_blob_frac)
         if arms is not None:
