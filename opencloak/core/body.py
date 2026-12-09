@@ -77,3 +77,7 @@ class Body:
 
     def shoulders_visible(self, min_visibility: float) -> bool:
         return bool(self.visibility[[L_SHOULDER, R_SHOULDER]].min() >= min_visibility)
+
+    def hands_visible(self, min_visibility: float) -> bool:
+        # off-screen hands still get landmarks, guessed and jittery; jitter can look like a clap
+        return bool(self.visibility[[L_WRIST, R_WRIST]].min() >= min_visibility)

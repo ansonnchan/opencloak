@@ -183,6 +183,7 @@ Changed from the original snap design during M2: snaps were too small for a 30 f
 - **Tuning data:** with `--debug`, every frame's palm gap, side and height difference per person, plus clap/reject events, go to `output/clap-trace-*.csv`. Pressing `Space` right after a missed clap marks it in the trace.
 - **Modes (`--clap`):** `single` (default), `double` (two claps within 0.7 s, for when single claps misfire), `off` (keys only). `Space` always works.
 - Bodies whose shoulders the model isn't sure about (visibility < 0.5) are ignored.
+- So are bodies whose **wrists** it isn't sure about (visibility < 0.5): hands off-screen or hidden still get guessed landmarks, and their jitter could read as a clap. Added 2026-12-08; check live that wrists stay above 0.5 while the hands touch, or claps will be missed.
 
 ### 5.6 Matching the clapper to a person (per-person mode)
 

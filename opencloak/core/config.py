@@ -138,6 +138,8 @@ class ClapConfig:
     person_timeout_s: float = 1.0
     # ignore bodies whose shoulders the model isn't sure about
     min_visibility: float = 0.5
+    # ...or whose wrists it isn't (hands off-screen or hidden)
+    min_hand_visibility: float = 0.5
 
 
 DEFAULT_CLAP = ClapConfig()

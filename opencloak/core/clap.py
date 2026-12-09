@@ -62,6 +62,8 @@ class ClapDetector:
             # a half-turned body gives unreliable palm positions; skip it rather than guess
             if not body.shoulders_visible(self.cfg.min_visibility):
                 continue
+            if not body.hands_visible(self.cfg.min_hand_visibility):
+                continue
             person = self.people.setdefault(pid, _Person(pid, now))
             person.last_seen = now
             person.history.append((now, body.hand_gap(), body.hand_side(), body.hand_height_diff()))

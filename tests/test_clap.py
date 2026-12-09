@@ -1,6 +1,15 @@
 import numpy as np
 
-from opencloak.core.body import L_HAND, L_SHOULDER, L_THUMB, R_HAND, R_SHOULDER, R_WRIST, Body
+from opencloak.core.body import (
+    L_HAND,
+    L_SHOULDER,
+    L_THUMB,
+    L_WRIST,
+    R_HAND,
+    R_SHOULDER,
+    R_WRIST,
+    Body,
+)
 from opencloak.core.clap import ClapDetector, ClapMode
 from opencloak.core.tracking import PersonTracker
 
@@ -117,6 +126,17 @@ def test_unsure_shoulders_are_ignored():
     assert claps == [] and det.clap.people == {}
     # still tracked, so an invisible person who turns sideways keeps their id
     assert list(det.tracker.tracks) == [0]
+
+
+def test_hands_the_model_is_guessing_at_are_ignored():
+    # hands off-screen or hidden still get landmarks; their jitter mustn't read as a clap
+    det = Det()
+    claps = []
+    for i, g in enumerate(clap()):
+        b = body(640, g[0])
+        b.visibility[[L_WRIST, R_WRIST]] = 0.2
+        claps += det.update(i / FPS, [b])
+    assert claps == []
 
 
 def test_only_the_person_who_clapped_is_reported():
