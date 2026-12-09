@@ -14,6 +14,7 @@ class Camera:
         wait_s: float = 30.0,
     ):
         self.mirror = mirror
+        self.index, self.width, self.height = index, width, height
         self._cap = cv2.VideoCapture(index)
         # on first launch macOS shows the camera prompt and the open fails meanwhile; once
         # allowed, a fresh open works, so keep trying while the user answers
@@ -27,8 +28,18 @@ class Camera:
                 "from a terminal, for the terminal) in System Settings > Privacy & Security > "
                 "Camera, then start it again."
             )
-        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        self._size()
+
+    def _size(self) -> None:
+        self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+        self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+
+    def reopen(self) -> None:
+        """Start over after the camera stopped sending (sleep/wake, a USB blip)."""
+        self._cap.release()
+        self._cap = cv2.VideoCapture(self.index)
+        if self._cap.isOpened():
+            self._size()
 
     def read(self) -> np.ndarray | None:
         ok, frame = self._cap.read()

@@ -96,6 +96,8 @@ class Config:
     motion_frac: float = 0.003
     # how long "got it" stays up
     capture_done_s: float = 2.0
+    # keep retrying a camera that stopped sending frames (sleep/wake, a USB blip) this long
+    camera_lost_s: float = 10.0
     # recordings play at this fixed rate; frames are repeated or skipped to keep real time
     record_fps: float = 30
     # the GIF beside each recording: small, so it's shareable

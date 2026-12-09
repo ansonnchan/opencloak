@@ -113,11 +113,21 @@ def main() -> None:
 
     with Camera(args.camera, args.width, args.height, mirror=not args.no_mirror) as cam:
         cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
+        lost: float | None = None
         while True:
             frame = cam.read()
             if frame is None:
-                print("camera stopped sending frames")
-                break
+                # sleep/wake or a USB blip; give the camera a moment instead of quitting
+                t = time.monotonic()
+                lost = lost or t
+                if t - lost > cfg.camera_lost_s:
+                    print("camera stopped sending frames")
+                    break
+                cam.reopen()
+                if cv2.waitKey(200) & 0xFF in (ord("q"), 27):
+                    break
+                continue
+            lost = None
             # the camera may not honor the requested size, so size the engine from a real frame
             if engine is None or engine.background.h != frame.shape[0]:
                 engine = Engine(frame.shape[:2], cfg)

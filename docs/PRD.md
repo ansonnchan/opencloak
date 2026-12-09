@@ -311,6 +311,7 @@ Decided 2026-12-08 not to build it. Learning what a clap looks like, instead of 
 | Auto exposure / white balance shifts make the background mismatch | Background keeps updating (EMA); exposure match corrects the hidden patch (§5.3) |
 | Shadows stay visible | Soft shadows next to the person are hidden and not learned (§5.3); hard or distant ones stay |
 | Camera bumped | `R` to reset; future: detect global motion and auto-reset |
+| Camera stops sending frames (sleep/wake, Continuity Camera handoff, USB blip) | Keep reopening it for up to 10 s (`camera_lost_s`) before quitting |
 
 **Decisions from review (2026-12-07):**
 
