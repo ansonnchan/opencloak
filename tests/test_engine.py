@@ -189,6 +189,31 @@ def test_unclaimed_body_parts_stay_visible():
     assert (out[5:15, 105:118] == 90).all()
 
 
+def test_invisible_person_stays_hidden_when_pose_misses_a_frame():
+    e = Engine((H, W2), CFG2)
+    warm_up2(e)
+    frame, prob, people = two_people()
+    e.toggle(0)
+    e.step(frame, prob, 0.1, people)
+    e.step(frame, prob, 0.5, people)
+    # the selfie model still sees person 0, but the pose model lost them this frame
+    res = e.step(frame, prob, 0.53, {1: people[1]})
+    assert (res.frame[20:50, 10:40] == 50).all()
+    assert (res.frame[20:50, 70:100] == 120).all()
+
+
+def test_a_missed_person_is_only_held_briefly():
+    e = Engine((H, W2), replace(CFG2, track_timeout_s=1.0))
+    warm_up2(e)
+    frame, prob, people = two_people()
+    e.toggle(0)
+    e.step(frame, prob, 0.1, people)
+    e.step(frame, prob, 0.5, people)
+    # past the tracker timeout they come back under a new id, so the old one isn't held
+    res = e.step(frame, prob, 2.0, {1: people[1]})
+    assert (res.frame[20:50, 10:40] == 200).all()
+
+
 def test_people_gone_for_a_while_are_forgotten():
     e = Engine((H, W2), Config(forget_person_s=1.0))
     frame, prob, people = two_people()

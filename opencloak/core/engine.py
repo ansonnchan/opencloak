@@ -47,6 +47,8 @@ class Engine:
         self.invisible_ids: set[int] = set()
         self._person_history: dict[int, MaskHistory] = {}
         self._last_seen: dict[int, float] = {}
+        # each person's latest pose mask, to stand in while the pose model misses them
+        self._last_mask: dict[int, np.ndarray] = {}
         # 0 = fully visible, 1 = fully gone, per key (EVERYONE or a person id);
         # eased so vanishing fades instead of popping
         self._progress: dict[int | None, float] = {}
@@ -98,6 +100,7 @@ class Engine:
         masks: dict[int, np.ndarray] = {}
         unassigned = person
         if people is not None:
+            people = self._hold_missing(people, now)
             ids = list(people)
             split, unassigned = split_by_people(
                 person, [people[i] for i in ids], cfg.mask_threshold, cfg.assign_px
@@ -192,7 +195,6 @@ class Engine:
         alpha = None
         visible = unassigned.copy()
         for pid, mask in masks.items():
-            self._last_seen[pid] = now
             hist = self._person_history.setdefault(pid, MaskHistory(cfg.mask_history))
             covered = hist.push(mask)
             p = self._progress.get(pid, 0.0)
@@ -207,10 +209,27 @@ class Engine:
             alpha[visible] = 0.0
         return alpha
 
+    def _hold_missing(self, people: dict[int, np.ndarray], now: float) -> dict[int, np.ndarray]:
+        """Adds invisible people the pose model just missed, at their last mask."""
+        # the pose model drops a person for a frame now and then; without this their body
+        # would flash back into view. The selfie pixels near the old mask still go to them.
+        for pid, mask in people.items():
+            self._last_seen[pid] = now
+            self._last_mask[pid] = mask
+        held = {
+            pid: self._last_mask[pid]
+            for pid in self.invisible_ids - set(people)
+            if pid in self._last_mask
+            # past this the tracker gives them a new id anyway
+            and now - self._last_seen[pid] <= self.cfg.track_timeout_s
+        }
+        return {**people, **held}
+
     def _forget_gone(self, now: float) -> None:
         for pid, t in list(self._last_seen.items()):
             if now - t > self.cfg.forget_person_s:
                 del self._last_seen[pid]
+                self._last_mask.pop(pid, None)
                 self._person_history.pop(pid, None)
                 self._progress.pop(pid, None)
                 self.invisible_ids.discard(pid)

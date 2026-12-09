@@ -189,6 +189,7 @@ Changed from the original snap design during M2: snaps were too small for a 30 f
 - **Tracking:** `core/tracking.py` gives each person a stable ID, matched frame to frame by shoulder midpoint. Bodies are tracked even when their shoulders are unclear (they just can't clap), so an invisible person who turns sideways keeps their ID.
 - Invisibility is stored **per track ID**, so the right person stays invisible as everyone moves.
 - If a track is lost for < 1 s, it keeps its ID and state. After 5 s gone, its invisibility is forgotten.
+- While an invisible person's pose is missing (< 1 s), the engine **holds their last pose mask**, and selfie pixels near it still go to them. Without this they flashed fully visible on every frame the pose model missed them.
 - `Space` in per-person mode hides everyone present, or brings everyone back if they're all hidden.
 - **Performance:** per-person mode waits for this frame's pose before drawing (masks must line up), ~26 fps vs ~40 fps in everyone mode on an M-series MacBook.
 
