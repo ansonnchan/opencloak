@@ -214,7 +214,7 @@ out       = alpha · background_plate + (1 − alpha) · frame
 | Segmentation, pose, hands | `mediapipe` (Tasks API) |
 | Optional per-person masks | `ultralytics` YOLOv8n-seg |
 | Config | CLI flags + a TOML file: `--config`, else `./config.local.toml`, else `~/.config/opencloak/config.toml`. `[engine]` and `[clap]` tables override the dataclass defaults; typos and wrong types are refused |
-| Packaging | `pyproject.toml` with an `opencloak` command (`uv tool install .`); `scripts/build_app.sh` makes `OpenCloak.app` with PyInstaller (~250 MB) |
+| Packaging | `pyproject.toml` with an `opencloak` command (`uv tool install .`); `scripts/build_app.sh` makes `OpenCloak.app` with PyInstaller (~250 MB). The app keeps matplotlib's font cache in `~/Library/Caches/OpenCloak` (PyInstaller's temp dir made every launch take ~15 s), logs to `~/Library/Logs/OpenCloak.log`, and shows an alert when it can't start (no camera access, no internet for the first model download) |
 
 **Delivery decision:** desktop app in Python + OpenCV. A browser version is a possible future (§5.10), so the engine is kept free of anything a browser can't run.
 

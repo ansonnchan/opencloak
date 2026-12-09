@@ -23,8 +23,9 @@ class Camera:
             self._cap = cv2.VideoCapture(index)
         if not self._cap.isOpened():
             raise RuntimeError(
-                f"can't open camera {index}. On macOS, allow camera access for your terminal "
-                "in System Settings > Privacy & Security > Camera."
+                f"Can't open camera {index}. Allow camera access for OpenCloak (or, when run "
+                "from a terminal, for the terminal) in System Settings > Privacy & Security > "
+                "Camera, then start it again."
             )
         self._cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         self._cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)

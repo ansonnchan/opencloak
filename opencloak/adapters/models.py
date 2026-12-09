@@ -1,5 +1,6 @@
 import contextlib
 import os
+import shutil
 import sys
 import urllib.request
 from pathlib import Path
@@ -25,7 +26,15 @@ def ensure_model(filename: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     print(f"downloading {filename}...")
     tmp = path.with_name(path.name + ".part")
-    urllib.request.urlretrieve(MODELS[filename], tmp)
+    try:
+        # a stalled connection would otherwise hang start-up forever
+        with urllib.request.urlopen(MODELS[filename], timeout=30) as r, open(tmp, "wb") as f:
+            shutil.copyfileobj(r, f)
+    except OSError as e:
+        raise RuntimeError(
+            f"Couldn't download the {filename} model ({e}). The first launch needs the "
+            f"internet; after that it's kept in {path.parent}."
+        ) from e
     # rename last so a cut-off download never looks finished
     tmp.rename(path)
     return path
