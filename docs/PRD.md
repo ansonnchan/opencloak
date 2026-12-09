@@ -268,17 +268,16 @@ Ideas for giving gestures more meaning once the clap is solid. Not committed to.
   - **Catch:** if a double clap means something else, a single clap must wait out the double-clap window (~0.7 s) before toggling, to be sure no second clap is coming. That adds lag to the main effect.
   - Ways around it: toggle immediately and let a quick second clap *undo* it and do the other action instead; or give the second action its own gesture.
 - **Other gestures the pose model can already see:** both arms raised (reveal everyone), a wave (single person reappears), arms crossed (freeze the background).
-- **Reliability ideas, if claps still misfire after tuning:** require the gap to bounce back open after contact (a real clap rebounds; joined hands stay together), or use both palm speed and wrist speed. The bigger fix is §5.12.
+- **Reliability ideas, if claps still misfire after tuning:** require the gap to bounce back open after contact (a real clap rebounds; joined hands stay together), or use both palm speed and wrist speed. A trained classifier was considered and skipped (§5.12).
 
-### 5.12 Post-MVP: trained clap classifier
+### 5.12 Trained clap classifier: skipped
 
-The hand-written rules (§5.5) catch most non-claps, but some still slip through in real use. Next step for reliability is to **learn** what a clap looks like instead of hand-tuning thresholds. Sound stays the last resort.
+Decided 2026-12-08 not to build it. Learning what a clap looks like, instead of hand-tuning thresholds, would only make claps more reliable, and nothing shows the rules (§5.5) are failing yet.
 
-- **Data:** the `--debug` clap trace already records per-frame palm gap, side and height per person, with clap/reject events and `Space` marking missed claps. Extend it to save short windows of raw pose landmarks (both arms + shoulders, ~0.6 s around each palm meeting), labelled clap / not-clap. Record deliberate claps plus the near-misses that fooled the rules: crossing arms, rubbing hands, gesturing, high-fives with yourself, someone else walking past.
-- **Model:** small and fast, since it runs only when the rules see palms meet (not every frame): logistic regression or a tiny MLP over normalized features (gap, side, height, speeds, elbow angles over the window). Train offline (`scripts/`, scikit-learn as a dev-only dependency), export the weights as a small `.npz` so `core/` keeps running on numpy alone.
-- **Pipeline:** rules stay as a cheap first gate (palms met fast); the classifier makes the final call on each candidate. Fall back to rules-only if the weights file is missing.
-- **Done when:** on a held-out recording, ≥ 95% of claps detected and < 1 false trigger per 10 min of normal movement, including arm crossing.
-- **Two people:** each person's palms come from their own skeleton, so two people's hands can't combine into a clap by design. The risk is the pose model swapping limbs when people overlap; include overlapping-people clips in the training data.
+- **No usable data.** The `--debug` traces save only palm gap, side and height, not raw landmarks. Their `clap` events are the detector's own guesses, and false triggers are never marked. Training would mean recording and labelling a few hundred examples, and the model would fit one person and one camera.
+- **Nothing off the shelf fits.** NTU RGB+D has a skeleton "clapping" class, but in Kinect 3D joints and mostly continuous applause. Kinetics and HMDB clapping clips are raw video. Pretrained skeleton models (ST-GCN, PoseC3D) are too heavy for a numpy-only `core/`, and MediaPipe's gesture model has no clap.
+- **Tune the rules instead** if claps misfire: require the hands to be visible, not just the shoulders, and add the rebound check (§5.11).
+- **Revisit if** labelled traces show the tuned rules can't reach ≥ 95% of claps detected and < 1 false trigger per 10 min. The design would then be: rules as a cheap first gate, then a tiny logistic-regression or MLP final check over ~0.6 s of landmarks, with weights exported to `.npz`.
 
 ## 6. Milestones
 
@@ -289,7 +288,7 @@ The hand-written rules (§5.5) catch most non-claps, but some still slip through
 | **M3** | Per-person mode | 2–3 people in frame; only the clapper vanishes; stays correct while people walk past each other |
 | **M4** | Polish (stretch) | Start-up background capture, shimmer transition, recording to MP4/GIF, config file, shadow handling, grain match, double-clickable `OpenCloak.app`. All built 2026-12-08 |
 | **M5** | Gestures (post-MVP) | See §5.11. Not scheduled |
-| **M6** | Trained clap classifier (post-MVP) | See §5.12. Rules + learned final check; ≥ 95% claps, < 1 false trigger / 10 min. Not scheduled |
+| **M6** | Trained clap classifier (post-MVP) | Skipped 2026-12-08; see §5.12 |
 | **Future** | Browser version | Same `core/` running via Pyodide behind a web page (§5.10). Not scheduled |
 
 ## 7. Success metrics (informal)
