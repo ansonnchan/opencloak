@@ -8,6 +8,7 @@ _now you see me, now you don't_
 
 A real-time invisibility effect for your webcam. Clap, and your whole body disappears into the room behind you. Clap again to come back. No cloak, no green screen, no microphone.
 
+![ci](https://img.shields.io/github/actions/workflow/status/ansonnchan/opencloak/ci.yml?branch=main&label=ci&labelColor=333)
 ![license](https://img.shields.io/badge/license-MIT-a78bfa?labelColor=333)
 
 [Demo](#demo) · [Quickstart](#quickstart) · [Controls](#controls) · [How it works](#how-it-works) · [Usage](docs/usage.md)
