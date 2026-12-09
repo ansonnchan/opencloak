@@ -1,7 +1,7 @@
 [project]
 name = "opencloak"
 version = "0.1.0"
-description = "Snap your fingers and your whole body turns invisible."
+description = "Clap your hands and your whole body turns invisible."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
 dependencies = [
