@@ -4,13 +4,10 @@
 
 # OpenCloak
 
-### Clap your hands. Vanish.
+_now you see me, now you don't_
 
 A real-time invisibility effect for your webcam. Clap, and your whole body disappears into the room behind you. Clap again to come back. No cloak, no green screen, no microphone.
 
-![python](https://img.shields.io/badge/python-3.11%E2%80%933.13-a78bfa?labelColor=333)
-![platform](https://img.shields.io/badge/platform-macOS-a78bfa?labelColor=333)
-![runs](https://img.shields.io/badge/runs-100%25%20on%20device-a78bfa?labelColor=333)
 ![license](https://img.shields.io/badge/license-MIT-a78bfa?labelColor=333)
 
 [Demo](#demo) · [Quickstart](#quickstart) · [Controls](#controls) · [How it works](#how-it-works) · [Usage](docs/usage.md)
@@ -27,7 +24,7 @@ A real-time invisibility effect for your webcam. Clap, and your whole body disap
 
 ## Quickstart
 
-Needs [uv](https://docs.astral.sh/uv/) and a webcam on a stable surface.
+Needs `uv` and a webcam on a stable surface.
 
 ```bash
 uv run opencloak
@@ -50,6 +47,23 @@ The first run downloads the MediaPipe models (a few MB) into `~/.cache/opencloak
 All keys, options and settings are in [docs/usage.md](docs/usage.md).
 
 ## How it works
+
+```mermaid
+flowchart LR
+    cam[Webcam] --> seg[Selfie segmenter]
+    cam --> pose[Pose landmarker]
+    seg --> mask[Person mask]
+    pose --> mask
+    pose --> clap[Clap detector]
+    mask --> bg[Background model]
+    cam --> bg
+    clap --> comp[Compositor]
+    mask --> comp
+    bg --> comp
+    comp --> out[Window / recording]
+```
+
+The two MediaPipe models live in `adapters/`; everything from the mask on is the engine in `core/`, which only needs numpy and OpenCV. The clap detector is hand-written rules on the pose landmarks, not a trained model.
 
 - **Who's a person:** MediaPipe's selfie segmenter outlines everyone, and its pose model adds a skeleton and rough mask per person. The pose catches arms and legs the segmenter drops.
 - **What's behind you:** the empty room is captured at start-up, then kept up to date from every pixel nobody is standing on. It follows the camera's auto exposure and lighting, and leaves your shadow out.
