@@ -312,6 +312,7 @@ Decided 2026-12-08 not to build it. Learning what a clap looks like, instead of 
 | Shadows stay visible | Soft shadows next to the person are hidden and not learned (§5.3); hard or distant ones stay |
 | Camera bumped | `R` to reset; future: detect global motion and auto-reset |
 | Camera stops sending frames (sleep/wake, Continuity Camera handoff, USB blip) | Keep reopening it for up to 10 s (`camera_lost_s`) before quitting |
+| App crashes mid-recording | The main loop's cleanup runs in a `finally`, so the MP4 is still closed and playable |
 
 **Decisions from review (2026-12-07):**
 
