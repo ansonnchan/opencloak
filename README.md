@@ -64,8 +64,6 @@ flowchart LR
     comp --> out[Window / recording]
 ```
 
-The two MediaPipe models live in `adapters/`; everything from the mask on is the engine in `core/`, which only needs numpy and OpenCV. The clap detector is hand-written rules on the pose landmarks, not a trained model.
-
 - **Who's a person:** MediaPipe's selfie segmenter outlines everyone, and its pose model adds a skeleton and rough mask per person. The pose catches arms and legs the segmenter drops.
 - **What's behind you:** the empty room is captured at start-up, then kept up to date from every pixel nobody is standing on. It follows the camera's auto exposure and lighting, and leaves your shadow out.
 - **The clap:** seen by the pose model, not heard. Both hands closing fast from apart until they touch, at the same height, without passing each other. Crossing arms, rubbing hands and waving don't count.
