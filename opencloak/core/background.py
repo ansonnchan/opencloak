@@ -81,9 +81,13 @@ class BackgroundModel:
         new = learn & (self._seen == 0)
         old = (learn & (self._seen > 0)).astype(np.uint8)
 
+        # stored as if at the start-up exposure: each pixel carries its own exposure exactly,
+        # so the room can be shown at today's without patches learned at different times
+        level = self._exposure.level
+        room = cv2.multiply(frame, (*(1 / level).tolist(), 0.0), dtype=cv2.CV_32F)
         # first sighting: take the pixel as-is, an EMA from zero would start out dark
-        np.copyto(self._bg, frame, where=new[..., None])
-        cv2.accumulateWeighted(frame, self._bg, alpha, mask=old)
+        np.copyto(self._bg, room, where=new[..., None])
+        cv2.accumulateWeighted(room, self._bg, alpha, mask=old)
         self._exposure.record(new, old.view(bool), alpha)
         self._frames_since_noise += 1
         if self._frames_since_noise >= self.cfg.grain_every_frames:
@@ -98,7 +102,7 @@ class BackgroundModel:
         ok = learned[::8, ::8] > 0
         if ok.sum() < 50:
             return
-        d = (f - self._bg[::8, ::8])[ok]
+        d = (f - self._bg[::8, ::8] * self._exposure.level)[ok]
         # MAD, not std: edges and leftover motion are outliers, the noise is the bulk
         d -= np.median(d, axis=0)
         sigma = float(1.4826 * np.median(np.abs(d)))
@@ -117,20 +121,20 @@ class BackgroundModel:
         return cv2.resize(small, (self.w, self.h), interpolation=cv2.INTER_NEAREST).view(bool)
 
     def plate(self) -> np.ndarray:
-        """The best guess of the empty scene, with never-seen spots filled in."""
+        """The best guess of the empty scene, with never-seen spots filled in. Off exposure
+        match, it's the room at the start-up exposure."""
+        room = self._bg
+        unseen = self._seen == 0
+        if unseen.any():
+            if self._fill is None or self._frames_since_fill >= self.cfg.fill_every_frames:
+                self._fill = self._smooth_fill()
+                self._frames_since_fill = 0
+            room = room.copy()
+            np.copyto(room, self._fill, where=unseen[..., None])
         if self.match_exposure:
             # the patch behind someone was learned before the camera adjusted to them
-            bg = cv2.convertScaleAbs(cv2.multiply(self._bg, self._exposure.gain((self.h, self.w))))
-        else:
-            bg = cv2.convertScaleAbs(self._bg)
-        unseen = self._seen == 0
-        if not unseen.any():
-            return bg
-        if self._fill is None or self._frames_since_fill >= self.cfg.fill_every_frames:
-            self._fill = self._smooth_fill()
-            self._frames_since_fill = 0
-        np.copyto(bg, self._fill, where=unseen[..., None])
-        return bg
+            room = cv2.multiply(room, self._exposure.gain((self.h, self.w)))
+        return cv2.convertScaleAbs(room)
 
     def _smooth_fill(self) -> np.ndarray:
         s = self.cfg.fill_scale
@@ -139,10 +143,8 @@ class BackgroundModel:
         # averages only known pixels (shrinking the plain image let black bleed in as a dark ring)
         premult = cv2.resize(self._bg, size, interpolation=cv2.INTER_AREA)
         weight = cv2.resize(self._seen.astype(np.float32), size, interpolation=cv2.INTER_AREA)
-        filled = push_pull(premult, weight)
-        return cv2.convertScaleAbs(
-            cv2.resize(filled, (self.w, self.h), interpolation=cv2.INTER_LINEAR)
-        )
+        filled = push_pull(premult, weight).astype(np.float32)
+        return cv2.resize(filled, (self.w, self.h), interpolation=cv2.INTER_LINEAR)
 
 
 def push_pull(premult: np.ndarray, weight: np.ndarray) -> np.ndarray:

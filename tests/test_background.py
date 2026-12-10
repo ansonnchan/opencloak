@@ -51,13 +51,31 @@ def test_streak_restarts_after_a_person_passes():
 
 
 def test_ema_drifts_toward_new_light():
-    # a whole-frame jump would also read as an exposure change; test the averaging alone
-    bg = BackgroundModel((H, W), Config(learn_after_frames=1, bg_alpha=0.5, exposure_match=False))
+    # a lamp on one spot; the rest holds, so it isn't read as the camera's exposure changing
+    bg = BackgroundModel((H, W), Config(learn_after_frames=1, bg_alpha=0.5))
     bg.update(solid(100), no_one())
+    lit = solid(100)
+    lit[:10, :10] = 200
     # the jump itself is motion; it's learned once it holds still
-    bg.update(solid(200), no_one())
-    bg.update(solid(200), no_one())
-    assert (bg.plate() == 150).all()
+    bg.update(lit, no_one())
+    bg.update(lit, no_one())
+    plate = bg.plate()
+    assert (plate[:10, :10] == 150).all()
+    assert (plate[20:, 20:] == 100).all()
+
+
+def test_patches_learned_at_different_exposures_meet_without_a_seam():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(100), no_one())
+    # someone on the left while the camera brightens 20%; the right is re-learned at 120
+    for _ in range(6):
+        frame = solid(120)
+        frame[:, :20] = 30
+        bg.update(frame, left_person())
+    plate = bg.plate().astype(int)
+    # both sides at today's exposure, right up to the edge between them (the coarse
+    # exposure map used to leave a band of blocks along it)
+    assert (abs(plate[:, 14:26, 0] - 120) <= 1).all()
 
 
 def test_plate_fills_unseen_spots_from_neighbours():

@@ -63,7 +63,12 @@ class ExposureTracker:
         self._since_ref = 0
 
     def gain(self, shape: tuple[int, int]) -> np.ndarray:
-        """HxWx3 multiplier that brings the stored background to the current exposure."""
+        """HxWx3 multiplier that brings the stored (exposure-normalised) room to the current
+        exposure."""
         m = self.cfg.exposure_max_change
-        g = np.clip(self.level / self.stamp, 1 - m, 1 + m)
-        return cv2.resize(g, (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
+        r = self.level / self.stamp
+        # exactly the current level wherever the change since learning is within the cap; the
+        # coarse stamps only hold back a bad estimate, so they don't show as blocks
+        cap = np.clip(r, 1 - m, 1 + m) / r
+        g = cv2.resize(cap.astype(np.float32), (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
+        return g * self.level
