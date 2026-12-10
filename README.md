@@ -69,9 +69,10 @@ flowchart LR
 
 Everything runs on your machine; no frames leave it. The full design and the decisions behind it are in the [PRD](docs/PRD.md).
 
-## Future ideas
-
-- **More gestures:** a double clap to switch modes or reset the room; both arms up to reveal everyone.
-- **Effects:** a see-through ghost or a shimmer instead of full invisibility.
-- **Browser version:** the same engine running in a web page.
-- **Auto-recovery** when the camera gets bumped, instead of pressing `R`.
+## Future Improvements
+- **More reliable invisibility:** Improve segmentation and background blending to eliminate occasional human-shaped flickers while invisible. 
+- **Object handling:** Improve detection around held objects, which can currently disappear when they're close to or touching the body.
+- **More gestures:** Add gestures such as double-clapping to switch modes or reset the background, and raising both arms to reveal everyone.
+- **Visual effects:** Experiment with alternative effects, including a translucent ghost appearance or a more pronounced shimmer.
+- **Browser support:** Bring the same real-time invisibility engine to the browser.
+- **Camera recovery:** Automatically detect camera movement and recalibrate the background, rather than requiring users to press `R` manually.
