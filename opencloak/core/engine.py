@@ -216,19 +216,26 @@ class Engine:
     def _held_zone(
         self, held: np.ndarray | None, hands: list[Hand] | None, shape: tuple[int, int]
     ) -> np.ndarray | None:
-        """What a still hand holds: the segmenter's objects within reach of a slow palm."""
-        # only still hands: the segmenter's "object" class also covers headphones and glasses,
-        # which should vanish with you, and a waving hand's object is a smear anyway
+        """What a still hand holds: the segmenter's objects that a slow palm touches."""
+        # only still hands: a waving hand's object is a smear anyway
         if held is None or not hands:
             return None
+        grip = np.zeros(shape, np.uint8)
         reach = np.zeros(shape, np.uint8)
         for h in hands:
             if not h.fast:
                 c = tuple(int(v) for v in np.round(h.centre))
-                r = max(1, round(self.cfg.held_reach * h.shoulder_width))
-                cv2.circle(reach, c, r, 1, -1)
-        zone = (held > self.cfg.mask_threshold) & reach.view(bool)
-        return zone if zone.any() else None
+                cv2.circle(grip, c, max(1, round(self.cfg.held_grip * h.shoulder_width)), 1, -1)
+                cv2.circle(reach, c, max(1, round(self.cfg.held_reach * h.shoulder_width)), 1, -1)
+        objects = ((held > self.cfg.mask_threshold) & reach.view(bool)).astype(np.uint8)
+        # only blobs the hand touches: the "object" class also covers headphones and glasses,
+        # which should vanish with you even when a hand is near the head
+        n, labels = cv2.connectedComponents(objects)
+        touched = np.unique(labels[grip.view(bool) & objects.view(bool)])
+        touched = touched[touched > 0]
+        if n <= 1 or touched.size == 0:
+            return None
+        return np.isin(labels, touched)
 
     def _hand_zones(
         self, hands: list[Hand], shape: tuple[int, int]

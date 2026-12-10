@@ -219,3 +219,19 @@ def test_worn_things_away_from_the_hands_vanish_with_the_person():
     for t in (0.1, 0.2, 0.3):
         out = e.step(frame, prob, t, hands=hands, held=held).frame
     assert (out[100:115, 95:135] == 200).all()
+
+
+def test_worn_things_next_to_a_still_hand_vanish_with_the_person():
+    # headphones within reach of the palm, but not touching it: still worn, not held
+    e, frame, prob, _ = held_by_segmenter()
+    b = body_at(50)
+    palm = b.palm(True)
+    held = np.zeros((H, W), np.float32)
+    y, x = int(palm[1]), int(palm[0])
+    held[y + 20 : y + 30, x - 5 : x + 5] = 0.9
+    frame[y + 20 : y + 30, x - 5 : x + 5] = 20
+    prob[y + 20 : y + 30, x - 5 : x + 5] = 1.0
+    hands = [Hand(palm, 40.0, fast=False, body=b, left=True)]
+    for t in (0.1, 0.2, 0.3):
+        out = e.step(frame, prob, t, hands=hands, held=held).frame
+    assert (out[y + 20 : y + 30, x - 5 : x + 5] == 200).all()
