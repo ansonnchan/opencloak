@@ -72,3 +72,12 @@ class ExposureTracker:
         cap = np.clip(r, 1 - m, 1 + m) / r
         g = cv2.resize(cap.astype(np.float32), (shape[1], shape[0]), interpolation=cv2.INTER_LINEAR)
         return g * self.level
+
+    def to_today(self, room: np.ndarray) -> np.ndarray:
+        """The stored (exposure-normalised) HxWx3 float room at the current exposure."""
+        m = self.cfg.exposure_max_change
+        r = self.level / self.stamp
+        if ((r >= 1 - m) & (r <= 1 + m)).all():
+            # the usual case: one number per channel, no full-size gain map (~6 ms at 720p)
+            return cv2.multiply(room, (*self.level.tolist(), 0.0))
+        return cv2.multiply(room, self.gain(room.shape[:2]))

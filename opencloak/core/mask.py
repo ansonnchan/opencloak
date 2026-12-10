@@ -79,14 +79,20 @@ class ShadowRule:
     min_level: int
 
 
+def _channel_min_max(img: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    # cv2 per channel; numpy's min/max over the colour axis is strided and ~5x slower
+    a, b, c = cv2.split(img)
+    return cv2.min(cv2.min(a, b), c), cv2.max(cv2.max(a, b), c)
+
+
 def shadow_like(frame: np.ndarray, room: np.ndarray, rule: ShadowRule) -> np.ndarray:
     """Where frame is the room darkened the way a shadow darkens it. Same-size uint8 or float
     images; HxW bool."""
     f = frame.astype(np.float32)
     r = room.astype(np.float32)
     ratio = (f + 1) / (r + 1)
-    lo, hi = ratio.min(axis=2), ratio.max(axis=2)
-    drop = (r - f).max(axis=2)
+    lo, hi = _channel_min_max(ratio)
+    drop = _channel_min_max(r - f)[1]
     return (
         (hi <= 1 - rule.min_drop)
         & (lo >= 1 - rule.max_drop)
@@ -121,7 +127,7 @@ def near_differences(
     b = cv2.resize(plate, size, interpolation=cv2.INTER_AREA)
     # strongest channel, so a colour change counts as much as a brightness change; the median
     # drops sensor-noise specks
-    d = cv2.medianBlur(cv2.absdiff(f, b).max(axis=2), 3)
+    d = cv2.medianBlur(_channel_min_max(cv2.absdiff(f, b))[1], 3)
     # any cell the body touches is body; a half-covered edge cell differs from the room only
     # because of the body in it, and would grow the outline
     p = cv2.resize(person.view(np.uint8) * 255, size, interpolation=cv2.INTER_AREA) > 0
@@ -129,7 +135,7 @@ def near_differences(
     # a lighting change (camera exposure, a lamp) scales every channel about equally and not
     # by much; hiding it would stamp a stale patch of room around the person, so it doesn't count
     ratio = (f.astype(np.float32) + 1) / (b.astype(np.float32) + 1)
-    lo, hi = ratio.min(axis=2), ratio.max(axis=2)
+    lo, hi = _channel_min_max(ratio)
     lighting = (lo >= 1 - light_change) & (hi <= 1 + light_change) & (hi - lo <= 0.1)
     dist = cv2.distanceTransform((~p).view(np.uint8), cv2.DIST_L2, 3)
     near = dist <= band_px * scale

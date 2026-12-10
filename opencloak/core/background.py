@@ -69,9 +69,8 @@ class BackgroundModel:
             b, g, r = cv2.split(cv2.absdiff(frame, self._prev_frame))
             clear &= cv2.max(cv2.max(b, g), r) <= self.cfg.motion_level
         self._prev_frame = frame.copy()
-        self._clear_streak = np.where(clear, np.minimum(self._clear_streak + 1, 255), 0).astype(
-            np.uint8
-        )
+        # saturating add, then zero where not clear (cv2: ~5x faster than numpy at 720p)
+        self._clear_streak = cv2.multiply(cv2.add(self._clear_streak, 1), clear.view(np.uint8))
         learn = self._clear_streak >= need
         if self.match_exposure and not self.exposure_tracked and self._seen.any():
             # a white wall clips as the camera brightens, and its level can't be told; what's
@@ -114,7 +113,7 @@ class BackgroundModel:
         f = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
         bg = cv2.resize(self._bg, size, interpolation=cv2.INTER_AREA)
         # compare against the room at today's exposure, or a camera-wide dimming reads as shadow
-        bg = cv2.multiply(bg, self._exposure.gain((size[1], size[0])))
+        bg = self._exposure.to_today(bg)
         n = cv2.resize(near.view(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
         s = cv2.resize(self._seen, size, interpolation=cv2.INTER_NEAREST) > 0
         small = (shadow_like(f, bg, rule) & n & s).view(np.uint8)
@@ -133,7 +132,7 @@ class BackgroundModel:
             np.copyto(room, self._fill, where=unseen[..., None])
         if self.match_exposure:
             # the patch behind someone was learned before the camera adjusted to them
-            room = cv2.multiply(room, self._exposure.gain((self.h, self.w)))
+            room = self._exposure.to_today(room)
         return cv2.convertScaleAbs(room)
 
     def _smooth_fill(self) -> np.ndarray:
