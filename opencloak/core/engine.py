@@ -14,6 +14,7 @@ from opencloak.core.mask import (
     near_differences,
     split_by_people,
 )
+from opencloak.core.relight import local_gain
 
 # progress key for single mode, where everyone vanishes together
 EVERYONE = None
@@ -160,7 +161,7 @@ class Engine:
                 and self._progress.get(EVERYONE, 0.0) > 0
                 and self.background.coverage > 0
             ):
-                plate = self.background.plate()
+                plate = self._plate(frame, dist)
                 allow = block = None
                 band = cfg.room_diff_band_px
                 if hands is not None:
@@ -193,7 +194,7 @@ class Engine:
         # nothing learned yet means nothing to show through; stay visible
         if alpha is not None and self.background.coverage > 0:
             if plate is None:
-                plate = self.background.plate()
+                plate = self._plate(frame, dist)
             if self.grain:
                 sigma = min(self.background.noise, cfg.grain_max_sigma)
                 plate = self._grain.apply(plate, sigma, alpha > 0)
@@ -212,6 +213,31 @@ class Engine:
             present,
             cv2.countNonZero(person.view(np.uint8)) / person.size,
         )
+
+    def _plate(self, frame: np.ndarray, dist: np.ndarray) -> np.ndarray:
+        """The room to show, matched to the live wall around the people."""
+        plate = self.background.plate()
+        cfg = self.cfg
+        if not cfg.relight:
+            return plate
+        # the room right next to people isn't learned once it's known, so it drifts from the
+        # live picture as the camera re-tones (seen live: 13% darker, a grey silhouette); match
+        # it to the room the camera sees there, past where their shadow is hidden; only there:
+        # further out the room is up to date, and mixing that in only got halfway
+        g0 = cfg.mask_grow_px
+        around = ~grow(dist, g0 + cfg.relight_from_px) & grow(dist, g0 + cfg.relight_to_px)
+        around &= self.background.seen
+        gain = local_gain(
+            frame,
+            plate,
+            around,
+            cfg.relight_scale,
+            cfg.exposure_max_change,
+            cfg.relight_channel_spread,
+        )
+        if gain is None:
+            return plate
+        return cv2.convertScaleAbs(cv2.multiply(plate.astype(np.float32), gain))
 
     def _held_zone(
         self, held: np.ndarray | None, hands: list[Hand] | None, shape: tuple[int, int]

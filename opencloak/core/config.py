@@ -24,6 +24,16 @@ class Config:
     # ...and this much once the room is mostly known (coverage at low_coverage): right next to
     # someone the room is lit by them, and learning it leaves silhouettes of where they stood
     learn_margin_known_px: int = 150
+    # so the frozen room there drifts as the camera re-tones; match the fill to the live room
+    # measured in a ring this far beyond the grown person (past where their shadow is hidden)...
+    relight: bool = True
+    relight_from_px: float = 60
+    # ...to this far: the frozen room reaches ~150 px, but people move, so its outer part is
+    # half re-learned (live, a ring out to 160 px matched only halfway, out to 100 px nearly all)
+    relight_to_px: float = 100
+    # ...in cells this scale, at most exposure_max_change off, every channel within this
+    relight_scale: float = 0.125
+    relight_channel_spread: float = 0.1
     # never learn within this radius of a palm (shoulder widths): that's whatever they hold
     learn_hand_keep_out: float = 1.0
     # frames a pixel must stay clear before we trust it (~0.3s); too low and motion leaves ghosts
