@@ -81,7 +81,7 @@ def main() -> None:
     # always on: per-person mode needs it for masks even with claps off
     pose = PoseDetector()
     tracker = PersonTracker(cfg.track_timeout_s)
-    segmenter = PersonSegmenter()
+    segmenter = PersonSegmenter(cfg.multiclass)
     pool = ThreadPoolExecutor(max_workers=1)
 
     debug = args.debug
@@ -160,6 +160,7 @@ def main() -> None:
                         now,
                         arms=pose_mask(last_bodies, frame.shape[:2], last_hands),
                         hands=last_hands,
+                        held=segmenter.held,
                     )
                 bodies = [b for b in pose_job.result() if b.on_person(prob, cfg.mask_threshold)]
                 last_bodies = bodies
@@ -208,7 +209,9 @@ def main() -> None:
                                     people[i], arms_of([b], frame.shape[:2], hands)
                                 )
                     arms = arms_of(bodies, frame.shape[:2], hands)
-                    res = engine.step(frame, prob, now, people, arms=arms, hands=hands)
+                    res = engine.step(
+                        frame, prob, now, people, arms=arms, hands=hands, held=segmenter.held
+                    )
 
                 dt = now - last
                 last = now
@@ -255,6 +258,7 @@ def main() -> None:
                         res.seen,
                         [
                             f"clap: {mode.value}",
+                            "held objects: " + ("on" if segmenter.multiclass else "off (no GPU)"),
                             "per-person" if per_person else "everyone",
                             f"exposure match: {'on' if bg.match_exposure else 'off'} (E)",
                             f"room diff: {'on' if engine.room_diff else 'off'} (H)",

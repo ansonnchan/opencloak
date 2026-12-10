@@ -82,7 +82,10 @@ camera frame
 
 ### 5.2 Person segmentation
 
-- **Single-body mode:** MediaPipe Selfie Segmentation (fast, one combined mask).
+- **Single-body mode:** MediaPipe's **multiclass** selfie segmenter (hair, body skin, face skin, clothes, others; 2026-12-10), on the GPU. Everything but background is the person, so worn things (headphones, glasses) vanish with you. Before, the plain Selfie Segmentation model; it's still the fallback.
+  - Why: the plain model counts anything held against you as you. Live, a bottle held still and away from the face was in its mask (the pose mask barely touched it, the room diff not at all). The multiclass model puts that bottle in "others", or calls a clear one background, and leaves hair, skin and clothes alone.
+  - Held objects: what it calls "others" within 1.5 shoulder widths of a **still** palm (see the room-difference mask) is cut from the person mask, kept out of the hidden area even past the grown and feathered edge, and not learned. Only still hands: "others" also covers headphones, and a waved object is a smear anyway.
+  - Cost: ~11 ms per 720p frame on a MacBook's GPU (plain model ~4 ms on the CPU). On the CPU it's ~120 ms, too slow, so without a GPU the app falls back to the plain model and held objects vanish again. The debug HUD says which. `multiclass = false` in the config forces the plain one.
 - **Per-person mode:** MediaPipe Pose Landmarker with `num_poses=3` and `output_segmentation_masks=True` gives one skeleton and one rough mask per person.
   - The selfie mask has the tight outline but can't tell people apart, so each selfie pixel is given to the **nearest pose mask** (distance transforms at ¼ scale), within 40 px. Each person also keeps their own pose mask in case the selfie model missed them. Selfie pixels no pose claims stay visible.
   - Alternative if its quality falls short: YOLOv8n-seg via `ultralytics` (person class only, runs on MPS).

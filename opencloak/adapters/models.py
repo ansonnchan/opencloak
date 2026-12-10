@@ -9,6 +9,8 @@ _BASE = "https://storage.googleapis.com/mediapipe-models"
 MODELS = {
     "selfie_segmenter.tflite": f"{_BASE}/image_segmenter/selfie_segmenter/float16/latest/"
     "selfie_segmenter.tflite",
+    "selfie_multiclass_256x256.tflite": f"{_BASE}/image_segmenter/selfie_multiclass_256x256/"
+    "float32/latest/selfie_multiclass_256x256.tflite",
     "pose_landmarker_lite.task": f"{_BASE}/pose_landmarker/pose_landmarker_lite/float16/latest/"
     "pose_landmarker_lite.task",
 }

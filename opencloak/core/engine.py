@@ -91,12 +91,14 @@ class Engine:
         people: dict[int, np.ndarray] | None = None,
         arms: np.ndarray | None = None,
         hands: list[Hand] | None = None,
+        held: np.ndarray | None = None,
     ) -> StepResult:
         """frame: HxWx3 uint8. person_prob: HxW float in [0, 1] covering everyone.
         people: per-person mode only, person id -> that person's HxW mask probability.
         arms: HxW bool from pose (arm bands, and in everyone mode its body masks), added to
         the person mask. hands: palm speeds; without them the room diff reaches the full band
-        all around the person."""
+        all around the person. held: HxW float, where the segmenter sees an object rather than
+        the person; near a still hand that stays visible."""
         cfg = self.cfg
         if self._last_t is not None and now > self._last_t:
             # capped: one long stall (a camera hiccup) shouldn't make the next frame the room
@@ -106,6 +108,9 @@ class Engine:
         if arms is not None:
             # also keeps arms out of the learned room while the segmenter drops them
             person = person | arms
+        held_zone = self._held_zone(held, hands, person.shape)
+        if held_zone is not None:
+            person &= ~held_zone
 
         masks: dict[int, np.ndarray] = {}
         unassigned = person
@@ -139,6 +144,8 @@ class Engine:
                 r = max(1, round(cfg.learn_hand_keep_out * h.shoulder_width))
                 cv2.circle(held, c, r, 1, -1)
             keep_out = held.view(bool) if keep_out is None else keep_out | held.view(bool)
+        if held_zone is not None:
+            keep_out = held_zone if keep_out is None else keep_out | held_zone
         if self.shadows and covered.any():
             near = grow(dist, cfg.shadow_band_px)
             self.background.update(frame, learn_mask, near, self._shadow_rule, keep_out, self._dt)
@@ -178,6 +185,9 @@ class Engine:
             alpha = self._everyone_alpha(dist)
         else:
             alpha = self._people_alpha(masks, unassigned, now)
+        if alpha is not None and held_zone is not None:
+            # the grown, feathered edge (and arm bands, pose masks) would cover it again
+            alpha[held_zone] = 0.0
 
         out = frame
         # nothing learned yet means nothing to show through; stay visible
@@ -202,6 +212,23 @@ class Engine:
             present,
             cv2.countNonZero(person.view(np.uint8)) / person.size,
         )
+
+    def _held_zone(
+        self, held: np.ndarray | None, hands: list[Hand] | None, shape: tuple[int, int]
+    ) -> np.ndarray | None:
+        """What a still hand holds: the segmenter's objects within reach of a slow palm."""
+        # only still hands: the segmenter's "object" class also covers headphones and glasses,
+        # which should vanish with you, and a waving hand's object is a smear anyway
+        if held is None or not hands:
+            return None
+        reach = np.zeros(shape, np.uint8)
+        for h in hands:
+            if not h.fast:
+                c = tuple(int(v) for v in np.round(h.centre))
+                r = max(1, round(self.cfg.held_reach * h.shoulder_width))
+                cv2.circle(reach, c, r, 1, -1)
+        zone = (held > self.cfg.mask_threshold) & reach.view(bool)
+        return zone if zone.any() else None
 
     def _hand_zones(
         self, hands: list[Hand], shape: tuple[int, int]

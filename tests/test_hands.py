@@ -180,3 +180,42 @@ def test_an_evenly_darker_wall_away_from_the_body_isnt_taken_for_a_shadow():
         out = e.step(frame, prob, t, hands=[]).frame
     # right next to them it may be their shadow; beyond the tight band it's left alone
     assert (out[70:110, 150:200] == 176).all()
+
+
+def held_by_segmenter():
+    """The segmenter calls the bottle part of the person, and flags it as an object."""
+    e, frame, prob = held_object_scene()
+    prob[5:28, 47:53] = 1.0
+    held = np.zeros((H, W), np.float32)
+    held[5:28, 47:53] = 0.9
+    return e, frame, prob, held
+
+
+def test_an_object_the_segmenter_flags_in_a_still_hand_stays_visible():
+    e, frame, prob, held = held_by_segmenter()
+    b = body_at(50)
+    hands = [Hand(b.palm(True), 40.0, fast=False, body=b, left=True)]
+    for t in (0.1, 0.2, 0.3):
+        out = e.step(frame, prob, t, hands=hands, held=held).frame
+    assert (out[5:28, 47:53] == 20).all()
+    assert (out[70:110, 95:135] == 200).all()
+
+
+def test_an_object_in_a_waving_hand_vanishes_with_it():
+    e, frame, prob, held = held_by_segmenter()
+    hands = [Hand(np.array([50.0, 30.0]), 40.0, fast=True)]
+    for t in (0.1, 0.2, 0.3):
+        out = e.step(frame, prob, t, hands=hands, held=held).frame
+    assert (out[5:28, 47:53] == 200).all()
+
+
+def test_worn_things_away_from_the_hands_vanish_with_the_person():
+    # something worn, flagged as an object, out of the still hand's reach (60 px)
+    e, frame, prob, _ = held_by_segmenter()
+    held = np.zeros((H, W), np.float32)
+    held[100:115, 95:135] = 0.9
+    b = body_at(50)
+    hands = [Hand(b.palm(True), 40.0, fast=False, body=b, left=True)]
+    for t in (0.1, 0.2, 0.3):
+        out = e.step(frame, prob, t, hands=hands, held=held).frame
+    assert (out[100:115, 95:135] == 200).all()

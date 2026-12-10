@@ -65,6 +65,11 @@ class Config:
     room_diff_body_px: float = 60
     # ...and never within this radius of a slow hand (shoulder widths): that's something held
     room_diff_slow_hand: float = 0.6
+    # what the segmenter calls an object (not hair, skin or clothes) within this many shoulder
+    # widths of a still palm is something held, and stays visible
+    held_reach: float = 1.5
+    # find held objects with MediaPipe's multiclass segmenter (needs a GPU; else the plain one)
+    multiclass: bool = True
     # ...and connected to it, bridging gaps up to this wide (a blurred edge can fade out)
     room_diff_bridge_px: float = 24
     # ...but not a lighting change: every channel scaled alike, by at most this much
