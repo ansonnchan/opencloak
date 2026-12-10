@@ -124,6 +124,15 @@ class Engine:
             # light bouncing off them, the camera's local tone mapping), and learning that
             # shows later as silhouettes of where they stood
             keep_out = grow(dist, cfg.mask_grow_px + cfg.learn_margin_known_px)
+        if hands:
+            # whatever a hand holds is outside the person mask and often held still; it's not
+            # the room, and learning it would leave a ghost of it once it's moved
+            held = np.zeros(covered.shape, np.uint8)
+            for h in hands:
+                c = tuple(int(v) for v in np.round(h.centre))
+                r = max(1, round(cfg.learn_hand_keep_out * h.shoulder_width))
+                cv2.circle(held, c, r, 1, -1)
+            keep_out = held.view(bool) if keep_out is None else keep_out | held.view(bool)
         if self.shadows and covered.any():
             near = grow(dist, cfg.shadow_band_px)
             self.background.update(frame, learn_mask, near, self._shadow_rule, keep_out)

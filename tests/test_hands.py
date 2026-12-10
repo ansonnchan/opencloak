@@ -140,3 +140,12 @@ def test_config_defaults_keep_the_slow_hand_disc_smaller():
     assert cfg.arm_hand_slow < cfg.arm_hand
     assert cfg.room_diff_body_px < cfg.room_diff_band_px
     assert replace(cfg, hand_fast_speed=3.0).hand_fast_speed == 3.0
+
+
+def test_something_held_still_is_never_learned_into_the_room():
+    e, frame, prob = held_object_scene()
+    b = body_at(50)
+    hands = [Hand(b.palm(True), 40.0, fast=False, body=b, left=True)]
+    for i in range(1, 20):
+        e.step(frame, prob, i * 0.1, hands=hands)
+    assert (e.background.plate()[5:28, 47:53] == 200).all()

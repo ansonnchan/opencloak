@@ -24,6 +24,8 @@ class Config:
     # ...and this much once the room is mostly known (coverage at low_coverage): right next to
     # someone the room is lit by them, and learning it leaves silhouettes of where they stood
     learn_margin_known_px: int = 150
+    # never learn within this radius of a palm (shoulder widths): that's whatever they hold
+    learn_hand_keep_out: float = 1.0
     # frames a pixel must stay clear before we trust it (~0.3s); too low and motion leaves ghosts
     learn_after_frames: int = 10
     # EMA rate: follows slow lighting changes without smearing in noise
