@@ -149,3 +149,18 @@ def test_something_held_still_is_never_learned_into_the_room():
     for i in range(1, 20):
         e.step(frame, prob, i * 0.1, hands=hands)
     assert (e.background.plate()[5:28, 47:53] == 200).all()
+
+
+def both_hands_at(lx: float, rx: float) -> Body:
+    b = body_at(lx)
+    b.points[[16, 18, 20, 22]] = (rx, 30)
+    b.visibility[:] = 1.0
+    return b
+
+
+def test_both_hands_are_followed_across_frames():
+    hm = HandMotion(fast_speed=2.0, hold_s=0.3, min_visibility=0.5)
+    hm.update(0.0, [both_hands_at(50, 150)])
+    # the left hand waves, the right holds still
+    hands = hm.update(0.1, [both_hands_at(75, 150)])
+    assert [h.fast for h in hands] == [True, False]

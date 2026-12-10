@@ -17,7 +17,8 @@ class Hand:
     left: bool = True
 
 
-@dataclass
+# compared by identity: the default == would compare the numpy centres and raise
+@dataclass(eq=False)
 class _Seen:
     centre: np.ndarray
     shoulder_width: float
