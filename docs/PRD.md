@@ -140,6 +140,7 @@ The key idea is to **learn the background only where nobody is standing.**
 
 - **Not learned:** within 250 px of a person, a spot that's 8–70% darker than the learned room, with the channels' ratios within 0.15 of each other and at least 10 levels down, isn't learned. Compared against the room at the current exposure, or a camera-wide dimming would read as shadow everywhere. Done at ¼ scale; ~3 ms/frame.
 - **Hidden:** while someone is invisible, the room-difference mask (below) also takes shadow-like darkening, even under its usual level of 30. A soft shadow on a white wall is only ~20 levels.
+  - Only within the room diff's own reach: 60 px of the body, or 250 px of a fast hand (2026-12-10). It used to take shadow-like darkening anywhere within 250 px. Live in a white room, the camera brightened the far wall less than the exposure estimate (local tone mapping), so the wall read as evenly darker than the room, was hidden as a "shadow", and showed a brighter stale patch of room over a large area.
 - Limits: a hard, dark shadow (over 70% darker) reads as an object. A shadow cast far away (a low lamp) isn't connected to the person, so it stays. In a tiny frame, a shadow covering half the room fools the exposure tracker (its median); real shadows are a small share.
 
 **Grain match.** The learned room is an average of many frames, so it's smoother than the live picture, and the hidden area shows as a clean patch.

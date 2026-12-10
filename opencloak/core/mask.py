@@ -114,12 +114,11 @@ def near_differences(
     shadow: ShadowRule | None = None,
     allow: np.ndarray | None = None,
     block: np.ndarray | None = None,
-    shadow_band_px: float | None = None,
 ) -> np.ndarray:
     """Pixels next to a person that clearly differ from the captured room: blurred fast hands,
     stray hair, the mask lagging, their shadow. HxW bool, not including the person mask.
-    shadow: also count shadow-like darkening, even under level (a soft shadow on a white wall),
-    within shadow_band_px (default band_px). allow: HxW bool reached beyond the band (around
+    shadow: also count shadow-like darkening, even under level (a soft shadow on a white wall).
+    allow: HxW bool reached beyond the band (around
     fast hands); block: HxW bool never taken (around slow hands, whatever they hold)."""
     h, w = person.shape
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
@@ -141,10 +140,12 @@ def near_differences(
     near = dist <= band_px * scale
     if allow is not None:
         near |= _shrink(allow, size)
-    cand = (d > level) & ~lighting & near
+    cand = (d > level) & ~lighting
     if shadow is not None:
-        sb = band_px if shadow_band_px is None else shadow_band_px
-        cand |= shadow_like(f, b, shadow) & (dist <= sb * scale)
+        cand |= shadow_like(f, b, shadow)
+    # shadow-like too: a wall the camera brightened less than the room's exposure estimate
+    # (local tone mapping) also reads as evenly darker, and reaching far hid whole walls
+    cand &= near
     # only where the room was actually seen; a guessed fill differs from everything
     cand &= s & ~p
     if block is not None:

@@ -172,7 +172,6 @@ class Engine:
                     shadow=self._shadow_rule if self.shadows else None,
                     allow=allow,
                     block=block,
-                    shadow_band_px=cfg.shadow_band_px,
                 )
                 if extra.any():
                     dist = distance_to(covered | extra)

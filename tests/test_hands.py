@@ -169,3 +169,14 @@ def test_both_hands_are_followed_across_frames():
     one.visibility[[15, 17, 19]] = 0.0
     hands = hm.update(0.2, [one])
     assert len(hands) == 2 and not hands[0].fast and hands[1].body is None
+
+
+def test_an_evenly_darker_wall_away_from_the_body_isnt_taken_for_a_shadow():
+    # the camera brightened this part of the wall less than the room's exposure estimate
+    e, frame, prob = held_object_scene()
+    frame[5:28, 47:53] = 200  # no bottle this time
+    frame[60:120, 140:200] = 176  # 12% darker, from the torso's edge out to 60 px
+    for t in (0.1, 0.2, 0.3):
+        out = e.step(frame, prob, t, hands=[]).frame
+    # right next to them it may be their shadow; beyond the tight band it's left alone
+    assert (out[70:110, 150:200] == 176).all()
