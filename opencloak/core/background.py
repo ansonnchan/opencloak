@@ -68,7 +68,7 @@ class BackgroundModel:
             # would otherwise smear into the room; a bag that really moved is still, so it's learned
             b, g, r = cv2.split(cv2.absdiff(frame, self._prev_frame))
             clear &= cv2.max(cv2.max(b, g), r) <= self.cfg.motion_level
-        self._prev_frame = frame.copy()
+        prev, self._prev_frame = self._prev_frame, frame.copy()
         # saturating add, then zero where not clear (cv2: ~5x faster than numpy at 720p)
         self._clear_streak = cv2.multiply(cv2.add(self._clear_streak, 1), clear.view(np.uint8))
         learn = self._clear_streak >= need
@@ -90,21 +90,27 @@ class BackgroundModel:
         self._exposure.record(new, old.view(bool), alpha)
         self._frames_since_noise += 1
         if self._frames_since_noise >= self.cfg.grain_every_frames:
-            self._measure_noise(frame, old)
+            self._measure_noise(frame, prev, old)
             self._frames_since_noise = 0
         self._seen[new] = 1
         self._frames_since_fill += 1
 
-    def _measure_noise(self, frame: np.ndarray, learned: np.ndarray) -> None:
+    def _measure_noise(
+        self, frame: np.ndarray, prev: np.ndarray | None, learned: np.ndarray
+    ) -> None:
+        if prev is None:
+            return
         # every 8th pixel, unscaled: shrinking would average the noise away
-        f = frame[::8, ::8].astype(np.float32)
         ok = learned[::8, ::8] > 0
         if ok.sum() < 50:
             return
-        d = (f - self._bg[::8, ::8] * self._exposure.level)[ok]
+        # against the last frame, not the learned room: any mismatch with the room (exposure,
+        # local tone mapping) counted as noise there, and live it read 2-10 for a real ~1.5
+        d = (frame[::8, ::8].astype(np.float32) - prev[::8, ::8])[ok]
         # MAD, not std: edges and leftover motion are outliers, the noise is the bulk
         d -= np.median(d, axis=0)
-        sigma = float(1.4826 * np.median(np.abs(d)))
+        # the difference of two noisy frames has sqrt(2) x the noise of one
+        sigma = float(1.4826 * np.median(np.abs(d)) / np.sqrt(2))
         self.noise = sigma if self.noise == 0 else 0.7 * self.noise + 0.3 * sigma
 
     def _shadows(self, frame: np.ndarray, near: np.ndarray, rule: ShadowRule) -> np.ndarray:

@@ -145,7 +145,7 @@ The key idea is to **learn the background only where nobody is standing.**
 
 **Grain match.** The learned room is an average of many frames, so it's smoother than the live picture, and the hidden area shows as a clean patch.
 
-- The background measures the live sensor noise: frame minus room over still, learned pixels, every 8th pixel (shrinking would average the noise away), every 10 frames. MAD, not std, so edges and leftover motion don't count.
+- The background measures the live sensor noise: this frame minus the last one over still, learned pixels (÷√2, since that difference carries two frames' noise), every 8th pixel (shrinking would average the noise away), every 10 frames. MAD, not std, so edges and leftover motion don't count. (Until 2026-12-10 it was frame minus learned room; live, any mismatch with the room counted as noise, it read 2.5 to 9.7, and the hidden area came out visibly grainier than the wall around it.)
 - Before blending, noise of that strength is added to the room where someone is hidden. It comes from a noise image made once (mostly shared across channels, slightly blurred like a webcam's), cropped at a random offset each frame. Capped at 8 levels; under 1 ms/frame. `G` toggles it.
 
 **Start-up capture.** Nothing can show what's behind someone who never moved; models only guess (§5.4). So at start-up, and after `R`, the app asks everyone to step out:

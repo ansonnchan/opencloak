@@ -247,3 +247,18 @@ def test_a_room_that_is_clipped_from_the_start_is_still_learned():
     for _ in range(3):
         bg.update(solid(255), no_one())
     assert bg.coverage == 1.0
+
+
+def test_grain_strength_ignores_a_mismatch_with_the_learned_room():
+    rng = np.random.default_rng(0)
+    h, w = 120, 160
+    bg = BackgroundModel((h, w), Config(learn_after_frames=1, grain_every_frames=1))
+    wall = np.full((h, w, 3), 150.0)
+    bg.update(wall.astype(np.uint8), np.zeros((h, w), bool))
+    # the live room drifts from the learned one in a smooth, uneven way (not the camera's
+    # whole-frame exposure), with sensor noise of 2 on top
+    drift = np.linspace(0.85, 1.15, w)[None, :, None]
+    for _ in range(20):
+        frame = (wall * drift + rng.normal(0, 2, wall.shape)).clip(0, 255).astype(np.uint8)
+        bg.update(frame, np.zeros((h, w), bool))
+    assert 1.4 < bg.noise < 2.6
