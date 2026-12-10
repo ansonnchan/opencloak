@@ -129,6 +129,7 @@ The key idea is to **learn the background only where nobody is standing.**
 - Each background spot remembers the level it was learned at, averaged in at the same rate as the background. Measured at ⅛ scale, since exposure is a smooth, whole-scene effect.
 - When drawn, the background is scaled by `current level / learned level`, capped at ±25% so a bad estimate stays a small error. The stored background itself is never changed, so the correction can't feed back into learning.
 - It's on by default; `E` toggles it live to compare. Cost ~2.6 ms/frame at 720p (worst case, mostly the median); no drift over 600 noisy frames.
+- **Learning pauses while the exposure can't be told** (2026-12-10). It's measured only on unclipped pixels, and in a white room the camera brightening for someone in dark clothes clips the wall; with under 10% of the room usable, the level froze. Pixels learned meanwhile carried the old level, and later showed as lighter silhouettes of where you'd been (in simulation, the room behind you was 21 levels too bright). Now nothing is learned on those frames, unless nothing is learned yet (a room clipped from the start still gets captured). Only with exposure match on.
 - Limit: it's one correction per channel for the whole scene. Local light changes (a lamp switching on next to you) aren't fixed.
 - Rejected: comparing a ring of pixels around the person to the stored background. That ring is re-learned every frame, so it always matches and shows no difference.
 

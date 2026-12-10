@@ -23,28 +23,31 @@ class ExposureTracker:
         self._ref_level = self.level.copy()
         self._since_ref = 0
 
-    def update(
-        self, frame: np.ndarray, person: np.ndarray, new: np.ndarray, old: np.ndarray
-    ) -> None:
-        """person: who might be in the frame. new/old: background pixels learned this frame."""
+    def measure(self, frame: np.ndarray, person: np.ndarray) -> bool:
+        """Follows the camera's level from this frame. person: who might be in it. False when
+        too little of the room was usable to tell (clipped white walls, people covering it)."""
         # shrink as float so averaging keeps fractions of a level
         small = cv2.resize(frame.astype(np.float32), self.size, interpolation=cv2.INTER_AREA)
         # any cell a person touches is out; their dark clothes are what makes the camera adjust
         p = cv2.resize(person.view(np.uint8) * 255, self.size, interpolation=cv2.INTER_AREA) > 0
         if self._ref is None:
             self._rekey(small, p)
-        else:
-            # same static pixels against the reference: their ratio is the camera's own change
-            ok = ~p & ~self._ref_person
-            ok &= (small > 8).all(2) & (small < 247).all(2)
-            ok &= (self._ref > 8).all(2) & (self._ref < 247).all(2)
-            if ok.mean() >= self.cfg.exposure_min_static:
-                ratio = np.median(small[ok] / self._ref[ok], axis=0)
-                self.level = (self._ref_level * ratio).astype(np.float32)
-            self._since_ref += 1
-            if self._since_ref >= self.cfg.exposure_rekey_frames:
-                self._rekey(small, p)
+            return True
+        # same static pixels against the reference: their ratio is the camera's own change
+        ok = ~p & ~self._ref_person
+        ok &= (small > 8).all(2) & (small < 247).all(2)
+        ok &= (self._ref > 8).all(2) & (self._ref < 247).all(2)
+        tracked = bool(ok.mean() >= self.cfg.exposure_min_static)
+        if tracked:
+            ratio = np.median(small[ok] / self._ref[ok], axis=0)
+            self.level = (self._ref_level * ratio).astype(np.float32)
+        self._since_ref += 1
+        if self._since_ref >= self.cfg.exposure_rekey_frames:
+            self._rekey(small, p)
+        return tracked
 
+    def record(self, new: np.ndarray, old: np.ndarray) -> None:
+        """new/old: background pixels learned this frame, first time / again."""
         n = cv2.resize(new.view(np.uint8), self.size, interpolation=cv2.INTER_NEAREST)
         o = cv2.resize(old.view(np.uint8), self.size, interpolation=cv2.INTER_NEAREST)
         level = np.empty_like(self.stamp)

@@ -23,6 +23,8 @@ class BackgroundModel:
         self._fill: np.ndarray | None = None
         self._frames_since_fill = 0
         self._exposure = ExposureTracker((self.h, self.w), self.cfg)
+        # did this frame's exposure measurement work? (debug, and gates learning)
+        self.exposure_tracked = True
         # live sensor noise (std dev, 0-255), for grain matching
         self.noise = 0.0
         self._frames_since_noise = 0
@@ -44,6 +46,7 @@ class BackgroundModel:
     ) -> None:
         """frame: HxWx3 uint8. person: HxW bool, True where someone might be.
         near/shadow: don't learn shadow-like darkening where near (HxW bool) is set."""
+        self.exposure_tracked = self._exposure.measure(frame, person)
         clear = ~person
         if near is not None and shadow is not None:
             clear &= ~self._shadows(frame, near, shadow)
@@ -57,6 +60,10 @@ class BackgroundModel:
             np.uint8
         )
         learn = self._clear_streak >= self.cfg.learn_after_frames
+        if self.match_exposure and not self.exposure_tracked and self._seen.any():
+            # a white wall clips as the camera brightens, and its level can't be told; what's
+            # learned now would carry the wrong level and show later as a lighter silhouette
+            learn[:] = False
 
         new = learn & (self._seen == 0)
         old = (learn & (self._seen > 0)).astype(np.uint8)
@@ -64,7 +71,7 @@ class BackgroundModel:
         # first sighting: take the pixel as-is, an EMA from zero would start out dark
         np.copyto(self._bg, frame, where=new[..., None])
         cv2.accumulateWeighted(frame, self._bg, self.cfg.bg_alpha, mask=old)
-        self._exposure.update(frame, person, new, old.view(bool))
+        self._exposure.record(new, old.view(bool))
         self._frames_since_noise += 1
         if self._frames_since_noise >= self.cfg.grain_every_frames:
             self._measure_noise(frame, old)

@@ -209,3 +209,23 @@ def test_a_clean_picture_has_no_noise():
     for _ in range(5):
         bg.update(np.full((80, 120, 3), 120, np.uint8), np.zeros((80, 120), bool))
     assert bg.noise == 0
+
+
+def test_learning_pauses_while_the_exposure_cant_be_told():
+    bg = BackgroundModel((H, W), CFG)
+    bg.update(solid(235), no_one())
+    # someone sits on the left; the camera brightens and the white wall clips
+    for _ in range(5):
+        frame = solid(255)
+        frame[:, :20] = 30
+        bg.update(frame, left_person())
+    assert not bg.exposure_tracked
+    # the wall wasn't re-learned at an unknown level
+    assert (bg.plate()[:, 30:] == 235).all()
+
+
+def test_a_room_that_is_clipped_from_the_start_is_still_learned():
+    bg = BackgroundModel((H, W), CFG)
+    for _ in range(3):
+        bg.update(solid(255), no_one())
+    assert bg.coverage == 1.0
