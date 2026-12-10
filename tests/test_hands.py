@@ -164,3 +164,8 @@ def test_both_hands_are_followed_across_frames():
     # the left hand waves, the right holds still
     hands = hm.update(0.1, [both_hands_at(75, 150)])
     assert [h.fast for h in hands] == [True, False]
+    # the left hand drops out for a frame; the right must still find its own last position
+    one = both_hands_at(75, 150)
+    one.visibility[[15, 17, 19]] = 0.0
+    hands = hm.update(0.2, [one])
+    assert len(hands) == 2 and not hands[0].fast and hands[1].body is None
