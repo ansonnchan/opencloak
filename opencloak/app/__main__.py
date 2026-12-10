@@ -224,14 +224,23 @@ def main() -> None:
                 phase = capture.phase
                 if phase is not Phase.DONE:
                     # people via segmentation and pose; anything else moving (a pet) via frame diff
-                    person = res.person_frac > 0 or bool(bodies)
-                    phase = capture.update(now, not person and not motion.moving(frame))
+                    moved = motion.update(frame)
+                    waiting_on = [
+                        name
+                        for name, on in (
+                            ("person mask", res.person_frac > 0),
+                            ("pose", bool(bodies)),
+                            (f"motion {moved:.1%}", moved > cfg.motion_frac),
+                        )
+                        if on
+                    ]
+                    phase = capture.update(now, not waiting_on)
                 if phase is Phase.WAITING:
-                    draw_capture(
-                        view,
-                        "Step out of the frame",
-                        "capture starts once nobody's in view   (Space: skip)",
-                    )
+                    hint = "capture starts once nobody's in view   (Space: skip)"
+                    if debug and waiting_on:
+                        # an empty room that won't start: says which check still sees something
+                        hint += "   waiting on: " + ", ".join(waiting_on)
+                    draw_capture(view, "Step out of the frame", hint)
                 elif phase is Phase.COUNTDOWN:
                     draw_capture(
                         view,
