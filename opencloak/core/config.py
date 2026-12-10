@@ -52,8 +52,13 @@ class Config:
     # a pixel differing from the room by more than this (0-255, strongest channel) is "them";
     # sensor noise and leftover exposure mismatch stay well under it
     room_diff_level: int = 30
-    # ...within this many pixels of their mask (a fast raised arm smears ~200 px at 720p)
+    # ...within this many pixels of a fast-moving hand (a fast raised arm smears ~200 px at 720p)
     room_diff_band_px: float = 250
+    # ...or this close to the rest of them (stray hair, the mask lagging); tight, so whatever
+    # they hold stays visible
+    room_diff_body_px: float = 60
+    # ...and never within this radius of a slow hand (shoulder widths): that's something held
+    room_diff_slow_hand: float = 0.6
     # ...and connected to it, bridging gaps up to this wide (a blurred edge can fade out)
     room_diff_bridge_px: float = 24
     # ...but not a lighting change: every channel scaled alike, by at most this much
@@ -80,6 +85,13 @@ class Config:
     arm_hand: float = 0.3
     # skip arm segments the pose model is guessing (out of frame, hidden)
     arm_min_visibility: float = 0.5
+    # hand disc radius for a slow hand, no finger bands: the segmenter sees a still hand, and
+    # more would hide what it holds
+    arm_hand_slow: float = 0.12
+    # a palm faster than this (shoulder widths / s) smears; holding something up is slower
+    hand_fast_speed: float = 2.0
+    # ...and stays "fast" this long after slowing down, since the smear trails it
+    hand_fast_hold_s: float = 0.3
     # fade in/out duration for vanish/reappear
     transition_s: float = 0.3
     # heat-haze ripple during the fade, strongest halfway through

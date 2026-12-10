@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 from opencloak.core.body import L_ARM, R_ARM, Body
+from opencloak.core.hands import Hand
 
 
 def drop_small_blobs(mask: np.ndarray, min_area_frac: float) -> np.ndarray:
@@ -105,10 +106,15 @@ def near_differences(
     light_change: float = 0.25,
     scale: float = 0.25,
     shadow: ShadowRule | None = None,
+    allow: np.ndarray | None = None,
+    block: np.ndarray | None = None,
+    shadow_band_px: float | None = None,
 ) -> np.ndarray:
     """Pixels next to a person that clearly differ from the captured room: blurred fast hands,
     stray hair, the mask lagging, their shadow. HxW bool, not including the person mask.
-    shadow: also count shadow-like darkening, even under level (a soft shadow on a white wall)."""
+    shadow: also count shadow-like darkening, even under level (a soft shadow on a white wall),
+    within shadow_band_px (default band_px). allow: HxW bool reached beyond the band (around
+    fast hands); block: HxW bool never taken (around slow hands, whatever they hold)."""
     h, w = person.shape
     size = (max(1, round(w * scale)), max(1, round(h * scale)))
     f = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
@@ -125,12 +131,18 @@ def near_differences(
     ratio = (f.astype(np.float32) + 1) / (b.astype(np.float32) + 1)
     lo, hi = ratio.min(axis=2), ratio.max(axis=2)
     lighting = (lo >= 1 - light_change) & (hi <= 1 + light_change) & (hi - lo <= 0.1)
-    near = cv2.distanceTransform((~p).view(np.uint8), cv2.DIST_L2, 3) <= band_px * scale
-    # only where the room was actually seen; a guessed fill differs from everything
-    cand = (d > level) & ~lighting
+    dist = cv2.distanceTransform((~p).view(np.uint8), cv2.DIST_L2, 3)
+    near = dist <= band_px * scale
+    if allow is not None:
+        near |= _shrink(allow, size)
+    cand = (d > level) & ~lighting & near
     if shadow is not None:
-        cand |= shadow_like(f, b, shadow)
-    cand &= s & near & ~p
+        sb = band_px if shadow_band_px is None else shadow_band_px
+        cand |= shadow_like(f, b, shadow) & (dist <= sb * scale)
+    # only where the room was actually seen; a guessed fill differs from everything
+    cand &= s & ~p
+    if block is not None:
+        cand &= ~_shrink(block, size)
     if not cand.any():
         return np.zeros((h, w), bool)
     # keep only differences connected to the person, so a pet or someone across the room isn't
@@ -146,30 +158,45 @@ def near_differences(
     return up > 127
 
 
+def _shrink(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    return cv2.resize(mask.view(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
+
+
 def arm_mask(
-    bodies: list[Body], shape: tuple[int, int], width: float, hand: float, min_visibility: float
+    bodies: list[Body],
+    shape: tuple[int, int],
+    width: float,
+    hand: float,
+    min_visibility: float,
+    hands: list[Hand] | None = None,
+    slow_hand: float | None = None,
 ) -> np.ndarray:
     """Thick bands along each arm the pose model is sure about. width and hand (radius) are in
-    shoulder widths. HxW bool."""
+    shoulder widths. hands: palm speeds; a slow hand gets a slow_hand disc and no finger bands.
+    HxW bool."""
     # the segmenter drops arms held out wide (it's tuned for head-and-shoulders framing), and a
     # fast arm blurs into a smear; the pose model still knows where the arm is
     out = np.zeros(shape, np.uint8)
+    slow = {(id(h.body), h.left) for h in hands or [] if not h.fast and h.body is not None}
     for b in bodies:
         sw = b.shoulder_width
         if sw < 1:
             continue
         thick = max(1, round(width * sw))
-        for a, c in L_ARM + R_ARM:
-            if min(b.visibility[a], b.visibility[c]) < min_visibility:
-                continue
-            pa = tuple(int(v) for v in np.round(b.points[a]))
-            pc = tuple(int(v) for v in np.round(b.points[c]))
-            cv2.line(out, pa, pc, 1, thick, cv2.LINE_8)
-        for left in (True, False):
+        for left, arm in ((True, L_ARM), (False, R_ARM)):
+            still = (id(b), left) in slow
+            # shoulder -> elbow -> wrist always; the finger bands only while the hand smears
+            for a, c in arm[:2] if still else arm:
+                if min(b.visibility[a], b.visibility[c]) < min_visibility:
+                    continue
+                pa = tuple(int(v) for v in np.round(b.points[a]))
+                pc = tuple(int(v) for v in np.round(b.points[c]))
+                cv2.line(out, pa, pc, 1, thick, cv2.LINE_8)
             idx = [15, 17, 19] if left else [16, 18, 20]
             if b.visibility[idx].min() >= min_visibility:
                 centre = tuple(int(v) for v in np.round(b.palm(left)))
-                cv2.circle(out, centre, max(1, round(hand * sw)), 1, -1)
+                r = slow_hand if still and slow_hand is not None else hand
+                cv2.circle(out, centre, max(1, round(r * sw)), 1, -1)
     return out.view(bool)
 
 

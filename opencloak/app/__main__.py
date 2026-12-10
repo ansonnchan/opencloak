@@ -27,6 +27,7 @@ from opencloak.app.trace import ClapTrace  # noqa: E402
 from opencloak.core.capture import Phase, StartCapture  # noqa: E402
 from opencloak.core.clap import ClapDetector, ClapMode  # noqa: E402
 from opencloak.core.engine import Engine  # noqa: E402
+from opencloak.core.hands import HandMotion  # noqa: E402
 from opencloak.core.mask import arm_mask, body_masks  # noqa: E402
 from opencloak.core.motion import MotionMeter  # noqa: E402
 from opencloak.core.tracking import PersonTracker  # noqa: E402
@@ -89,16 +90,26 @@ def main() -> None:
     engine: Engine | None = None
     arms_on = cfg.arms
     last_bodies: list = []
+    hand_motion = HandMotion(cfg.hand_fast_speed, cfg.hand_fast_hold_s, cfg.arm_min_visibility)
+    last_hands: list = []
 
-    def arms_of(bodies: list, shape: tuple[int, int]):
+    def arms_of(bodies: list, shape: tuple[int, int], hands: list):
         if not arms_on:
             return None
-        return arm_mask(bodies, shape, cfg.arm_width, cfg.arm_hand, cfg.arm_min_visibility)
+        return arm_mask(
+            bodies,
+            shape,
+            cfg.arm_width,
+            cfg.arm_hand,
+            cfg.arm_min_visibility,
+            hands,
+            cfg.arm_hand_slow,
+        )
 
-    def pose_mask(bodies: list, shape: tuple[int, int]):
+    def pose_mask(bodies: list, shape: tuple[int, int], hands: list):
         # everyone mode: the pose model's body masks catch legs and arms the segmenter drops
         bodies_m = body_masks(bodies, shape, cfg.mask_threshold)
-        arms = arms_of(bodies, shape)
+        arms = arms_of(bodies, shape, hands)
         return bodies_m if arms is None else bodies_m | arms
 
     t0 = time.monotonic()
@@ -144,10 +155,16 @@ def main() -> None:
                     # everyone mode doesn't need this frame's pose to draw it (~40 vs ~30 fps)
                     # this frame's pose isn't in yet; last frame's is ~33 ms old, inside the band
                     res = engine.step(
-                        frame, prob, now, arms=pose_mask(last_bodies, frame.shape[:2])
+                        frame,
+                        prob,
+                        now,
+                        arms=pose_mask(last_bodies, frame.shape[:2], last_hands),
+                        hands=last_hands,
                     )
                 bodies = [b for b in pose_job.result() if b.on_person(prob, cfg.mask_threshold)]
                 last_bodies = bodies
+                hands = hand_motion.update(now, bodies)
+                last_hands = hands
                 ids = tracker.update(now, bodies)
 
                 # in everyone mode a clap shows from the next frame; 30 ms late is invisible
@@ -187,9 +204,11 @@ def main() -> None:
                         # each person's arms go with their own mask, so the right person vanishes
                         for b, i in zip(bodies, ids, strict=True):
                             if i in people:
-                                people[i] = np.maximum(people[i], arms_of([b], frame.shape[:2]))
-                    arms = arms_of(bodies, frame.shape[:2])
-                    res = engine.step(frame, prob, now, people, arms=arms)
+                                people[i] = np.maximum(
+                                    people[i], arms_of([b], frame.shape[:2], hands)
+                                )
+                    arms = arms_of(bodies, frame.shape[:2], hands)
+                    res = engine.step(frame, prob, now, people, arms=arms, hands=hands)
 
                 dt = now - last
                 last = now

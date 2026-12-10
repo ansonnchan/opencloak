@@ -6,6 +6,7 @@ import numpy as np
 from opencloak.core.background import BackgroundModel
 from opencloak.core.compositor import Grain, blend, distance_to, grow, shimmer, soft_alpha
 from opencloak.core.config import DEFAULT, Config
+from opencloak.core.hands import Hand
 from opencloak.core.mask import (
     MaskHistory,
     ShadowRule,
@@ -87,11 +88,13 @@ class Engine:
         now: float,
         people: dict[int, np.ndarray] | None = None,
         arms: np.ndarray | None = None,
+        hands: list[Hand] | None = None,
     ) -> StepResult:
         """frame: HxWx3 uint8. person_prob: HxW float in [0, 1] covering everyone.
         people: per-person mode only, person id -> that person's HxW mask probability.
         arms: HxW bool from pose (arm bands, and in everyone mode its body masks), added to
-        the person mask."""
+        the person mask. hands: palm speeds; without them the room diff reaches the full band
+        all around the person."""
         cfg = self.cfg
         person = drop_small_blobs(person_prob > cfg.mask_threshold, cfg.min_blob_frac)
         if arms is not None:
@@ -130,16 +133,25 @@ class Engine:
                 and self.background.coverage > 0
             ):
                 plate = self.background.plate()
+                allow = block = None
+                band = cfg.room_diff_band_px
+                if hands is not None:
+                    # reach far only where a hand is smearing; a slow hand is holding something
+                    allow, block = self._hand_zones(hands, covered.shape)
+                    band = cfg.room_diff_body_px
                 extra = near_differences(
                     frame,
                     plate,
                     covered,
                     self.background.seen,
                     cfg.room_diff_level,
-                    cfg.room_diff_band_px,
+                    band,
                     cfg.room_diff_bridge_px,
                     cfg.room_diff_light_change,
                     shadow=self._shadow_rule if self.shadows else None,
+                    allow=allow,
+                    block=block,
+                    shadow_band_px=cfg.shadow_band_px,
                 )
                 if extra.any():
                     dist = distance_to(covered | extra)
@@ -170,6 +182,21 @@ class Engine:
             present,
             cv2.countNonZero(person.view(np.uint8)) / person.size,
         )
+
+    def _hand_zones(
+        self, hands: list[Hand], shape: tuple[int, int]
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Where the room diff may reach far (fast hands) and where it mustn't (slow hands)."""
+        allow = np.zeros(shape, np.uint8)
+        block = np.zeros(shape, np.uint8)
+        for h in hands:
+            c = tuple(int(v) for v in np.round(h.centre))
+            if h.fast:
+                cv2.circle(allow, c, round(self.cfg.room_diff_band_px), 1, -1)
+            else:
+                r = max(1, round(self.cfg.room_diff_slow_hand * h.shoulder_width))
+                cv2.circle(block, c, r, 1, -1)
+        return allow.view(bool), block.view(bool)
 
     def _shimmer(self, img: np.ndarray, alpha: np.ndarray, now: float) -> np.ndarray:
         if not self.shimmer:
