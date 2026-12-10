@@ -19,9 +19,7 @@ A real-time invisibility effect for your webcam. Clap, and your whole body disap
 
 ## Demo
 
-> **TODO:** demo GIF goes here (record one with `V`).
-
-<!-- ![OpenCloak demo](docs/assets/demo.gif) -->
+![OpenCloak demo: count down, clap, vanish, and the jar you're holding floats in the room; clap again to come back](docs/assets/demo.gif)
 
 ## Quickstart
 
