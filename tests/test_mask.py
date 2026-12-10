@@ -7,6 +7,7 @@ from opencloak.core.mask import (
     arm_mask,
     body_masks,
     drop_small_blobs,
+    keep_attached,
     near_differences,
     shadow_like,
     split_by_people,
@@ -190,3 +191,23 @@ def test_body_masks_skip_a_mask_from_another_frame_size():
     pts, vis = np.zeros((33, 2), np.float32), np.ones(33, np.float32)
     old = Body(pts, vis, np.ones((5, 5), np.float32))
     assert not body_masks([old], (10, 20), 0.5).any()
+
+
+def test_a_blob_with_no_skin_or_hair_isnt_a_person():
+    prob = np.zeros((60, 80), np.float32)
+    prob[10:40, 10:30] = 0.9  # a person: their face is skin
+    prob[40:55, 50:75] = 0.9  # a dark chair, all "clothes"
+    bare = np.zeros((60, 80), bool)
+    bare[10:18, 14:26] = True
+    out = keep_attached(prob, bare, 0.5, 0.02)
+    assert (out[10:40, 10:30] == 0.9).all()
+    assert (out[40:55, 50:75] == 0).all()
+
+
+def test_headphones_touching_the_head_stay_with_the_person():
+    prob = np.zeros((60, 80), np.float32)
+    prob[10:40, 10:30] = 0.9
+    prob[12:20, 30:34] = 0.9  # headphones, touching the head
+    bare = np.zeros((60, 80), bool)
+    bare[10:18, 14:26] = True
+    assert (keep_attached(prob, bare, 0.5, 0.02)[12:20, 30:34] == 0.9).all()

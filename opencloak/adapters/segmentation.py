@@ -4,16 +4,19 @@ import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
 from opencloak.adapters.models import ensure_model, quiet_native_logs
+from opencloak.core.config import DEFAULT, Config
+from opencloak.core.mask import keep_attached
 
 # multiclass categories: 0 background, 1 hair, 2 body skin, 3 face skin, 4 clothes, 5 others
-_BACKGROUND, _OTHERS = 0, 5
+_BACKGROUND, _HAIR, _BODY_SKIN, _FACE_SKIN, _OTHERS = 0, 1, 2, 3, 5
 
 
 class PersonSegmenter:
     """One combined person mask for everyone in frame. With multiclass (the default), also
     `held`: where the model sees an object or accessory rather than the person themselves."""
 
-    def __init__(self, multiclass: bool = True):
+    def __init__(self, multiclass: bool = True, cfg: Config = DEFAULT):
+        self.cfg = cfg
         self.multiclass = False
         self.held: np.ndarray | None = None
         if multiclass:
@@ -43,7 +46,13 @@ class PersonSegmenter:
         # anything that isn't background is the person, accessories included (headphones
         # vanish with you); the engine only drops "others" near a still hand
         self.held = _plain(masks[_OTHERS])
-        return 1.0 - _plain(masks[_BACKGROUND])
+        person = 1.0 - _plain(masks[_BACKGROUND])
+        # a chair or a coat on a hook is "clothes" or "others" too (seen live: an empty room's
+        # chair held up the start-up capture); only what has hair or skin on it is someone
+        bare = _plain(masks[_HAIR]) + _plain(masks[_BODY_SKIN]) + _plain(masks[_FACE_SKIN])
+        return keep_attached(
+            person, bare > 0.5, self.cfg.mask_threshold, self.cfg.person_min_bare_frac
+        )
 
     def close(self) -> None:
         self._seg.close()

@@ -20,6 +20,22 @@ def drop_small_blobs(mask: np.ndarray, min_area_frac: float) -> np.ndarray:
     return keep[labels]
 
 
+def keep_attached(
+    prob: np.ndarray, anchor: np.ndarray, threshold: float, min_frac: float
+) -> np.ndarray:
+    """prob with every blob (over threshold) dropped unless at least min_frac of it is anchor."""
+    blobs = (prob > threshold).astype(np.uint8)
+    n, labels, stats, _ = cv2.connectedComponentsWithStats(blobs, connectivity=8)
+    if n <= 1:
+        return prob
+    hits = np.bincount(labels[anchor & (labels > 0)], minlength=n)
+    keep = hits >= min_frac * stats[:, cv2.CC_STAT_AREA]
+    keep[0] = True  # below threshold: leave the soft edges alone
+    if keep.all():
+        return prob
+    return np.where(keep[labels], prob, 0.0).astype(prob.dtype)
+
+
 class MaskHistory:
     """Union of the last n masks."""
 

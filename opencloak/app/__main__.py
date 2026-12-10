@@ -81,7 +81,7 @@ def main() -> None:
     # always on: per-person mode needs it for masks even with claps off
     pose = PoseDetector()
     tracker = PersonTracker(cfg.track_timeout_s)
-    segmenter = PersonSegmenter(cfg.multiclass)
+    segmenter = PersonSegmenter(cfg.multiclass, cfg)
     pool = ThreadPoolExecutor(max_workers=1)
 
     debug = args.debug

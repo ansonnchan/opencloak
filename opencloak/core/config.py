@@ -7,6 +7,9 @@ class Config:
     mask_threshold: float = 0.5
     # blobs smaller than this share of the frame are false positives (a detached hand is ~1%)
     min_blob_frac: float = 0.004
+    # with the multiclass segmenter, a blob is someone only if this share of it is hair or skin
+    # (a chair is "clothes" to it; the back of a head is still hair)
+    person_min_bare_frac: float = 0.02
     # union this many recent masks so fast moves don't leave a trail
     mask_history: int = 3
     # per-person mode: selfie-mask pixels within this distance of a pose mask belong to that person
