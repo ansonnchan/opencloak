@@ -338,7 +338,7 @@ def run_noisy_scene(grain: bool) -> np.ndarray:
         return (img + rng.normal(0, 4, img.shape)).clip(0, 255).astype(np.uint8)
 
     for i in range(30):
-        e.step(noisy(WALL), np.zeros((H, W), np.float32), now=i * 0.01)
+        e.step(noisy(WALL), np.zeros((H, W), np.float32), now=i / 30)
     frame, prob = scene_with_person()
     e.toggle()
     for i in range(10):

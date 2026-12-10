@@ -46,3 +46,17 @@ def test_while_the_room_is_unknown_it_learns_right_up_to_them():
     e = Engine((H, W), CFG)
     lit_by_them(e)
     assert e.background.seen[10:60, 40:55].all()
+
+
+def test_learning_takes_as_long_at_15_fps_as_at_30():
+    from dataclasses import replace
+
+    cfg = replace(CFG, learn_after_frames=10, learn_margin_known_px=0)
+    for fps in (30, 15):
+        e = Engine((H, W), cfg)
+        frames = 0
+        while not e.background.coverage:
+            e.step(WALL, np.zeros((H, W), np.float32), now=frames / fps)
+            frames += 1
+        # ~1/3 s of clear frames either way (plus the first, which has no frame time yet)
+        assert abs((frames - 1) / fps - 10 / 30) < 0.1

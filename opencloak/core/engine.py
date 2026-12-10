@@ -54,6 +54,8 @@ class Engine:
         # eased so vanishing fades instead of popping
         self._progress: dict[int | None, float] = {}
         self._last_t: float | None = None
+        # smoothed seconds per frame, so learning runs on time, not frame counts
+        self._dt: float | None = None
         self.room_diff = cfg.room_diff
         self.shimmer = cfg.shimmer
         self.grain = cfg.grain_match
@@ -96,6 +98,10 @@ class Engine:
         the person mask. hands: palm speeds; without them the room diff reaches the full band
         all around the person."""
         cfg = self.cfg
+        if self._last_t is not None and now > self._last_t:
+            # capped: one long stall (a camera hiccup) shouldn't make the next frame the room
+            d = min(now - self._last_t, 0.2)
+            self._dt = d if self._dt is None else 0.8 * self._dt + 0.2 * d
         person = drop_small_blobs(person_prob > cfg.mask_threshold, cfg.min_blob_frac)
         if arms is not None:
             # also keeps arms out of the learned room while the segmenter drops them
@@ -135,9 +141,9 @@ class Engine:
             keep_out = held.view(bool) if keep_out is None else keep_out | held.view(bool)
         if self.shadows and covered.any():
             near = grow(dist, cfg.shadow_band_px)
-            self.background.update(frame, learn_mask, near, self._shadow_rule, keep_out)
+            self.background.update(frame, learn_mask, near, self._shadow_rule, keep_out, self._dt)
         else:
-            self.background.update(frame, learn_mask, keep_out=keep_out)
+            self.background.update(frame, learn_mask, keep_out=keep_out, dt=self._dt)
         self._advance(now, people is not None, list(masks))
 
         plate = None

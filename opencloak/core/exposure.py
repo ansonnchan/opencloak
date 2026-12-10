@@ -46,15 +46,16 @@ class ExposureTracker:
             self._rekey(small, p)
         return tracked
 
-    def record(self, new: np.ndarray, old: np.ndarray) -> None:
-        """new/old: background pixels learned this frame, first time / again."""
+    def record(self, new: np.ndarray, old: np.ndarray, alpha: float) -> None:
+        """new/old: background pixels learned this frame, first time / again, old ones at the
+        background's own rate alpha."""
         n = cv2.resize(new.view(np.uint8), self.size, interpolation=cv2.INTER_NEAREST)
         o = cv2.resize(old.view(np.uint8), self.size, interpolation=cv2.INTER_NEAREST)
         level = np.empty_like(self.stamp)
         level[:] = self.level
         np.copyto(self.stamp, level, where=n[..., None] > 0)
         # learned pixels average in the current level as fast as the background does
-        cv2.accumulateWeighted(level, self.stamp, self.cfg.bg_alpha, mask=o)
+        cv2.accumulateWeighted(level, self.stamp, alpha, mask=o)
 
     def _rekey(self, small: np.ndarray, person: np.ndarray) -> None:
         self._ref, self._ref_person = small, person

@@ -27,6 +27,7 @@ class Config:
     # never learn within this radius of a palm (shoulder widths): that's whatever they hold
     learn_hand_keep_out: float = 1.0
     # frames a pixel must stay clear before we trust it (~0.3s); too low and motion leaves ghosts
+    # (this and bg_alpha are per frame at 30 fps; the engine scales them to the real frame rate)
     learn_after_frames: int = 10
     # EMA rate: follows slow lighting changes without smearing in noise
     bg_alpha: float = 0.05

@@ -44,10 +44,19 @@ class BackgroundModel:
         near: np.ndarray | None = None,
         shadow: ShadowRule | None = None,
         keep_out: np.ndarray | None = None,
+        dt: float | None = None,
     ) -> None:
         """frame: HxWx3 uint8. person: HxW bool, True where someone might be.
         near/shadow: don't learn shadow-like darkening where near (HxW bool) is set.
-        keep_out: HxW bool, also not learned, but still used to measure the exposure."""
+        keep_out: HxW bool, also not learned, but still used to measure the exposure.
+        dt: seconds per frame; the learning settings are per frame at 30 fps and get scaled."""
+        need, alpha = self.cfg.learn_after_frames, self.cfg.bg_alpha
+        if dt:
+            # at 15 fps a pixel must stay clear as long as at 30, not as many frames, and the
+            # room should follow the light as fast
+            k = dt * 30
+            need = max(1, round(need / k))
+            alpha = 1 - (1 - alpha) ** k
         self.exposure_tracked = self._exposure.measure(frame, person)
         clear = ~person
         if keep_out is not None:
@@ -63,7 +72,7 @@ class BackgroundModel:
         self._clear_streak = np.where(clear, np.minimum(self._clear_streak + 1, 255), 0).astype(
             np.uint8
         )
-        learn = self._clear_streak >= self.cfg.learn_after_frames
+        learn = self._clear_streak >= need
         if self.match_exposure and not self.exposure_tracked and self._seen.any():
             # a white wall clips as the camera brightens, and its level can't be told; what's
             # learned now would carry the wrong level and show later as a lighter silhouette
@@ -74,8 +83,8 @@ class BackgroundModel:
 
         # first sighting: take the pixel as-is, an EMA from zero would start out dark
         np.copyto(self._bg, frame, where=new[..., None])
-        cv2.accumulateWeighted(frame, self._bg, self.cfg.bg_alpha, mask=old)
-        self._exposure.record(new, old.view(bool))
+        cv2.accumulateWeighted(frame, self._bg, alpha, mask=old)
+        self._exposure.record(new, old.view(bool), alpha)
         self._frames_since_noise += 1
         if self._frames_since_noise >= self.cfg.grain_every_frames:
             self._measure_noise(frame, old)
