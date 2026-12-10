@@ -43,11 +43,15 @@ class BackgroundModel:
         person: np.ndarray,
         near: np.ndarray | None = None,
         shadow: ShadowRule | None = None,
+        keep_out: np.ndarray | None = None,
     ) -> None:
         """frame: HxWx3 uint8. person: HxW bool, True where someone might be.
-        near/shadow: don't learn shadow-like darkening where near (HxW bool) is set."""
+        near/shadow: don't learn shadow-like darkening where near (HxW bool) is set.
+        keep_out: HxW bool, also not learned, but still used to measure the exposure."""
         self.exposure_tracked = self._exposure.measure(frame, person)
         clear = ~person
+        if keep_out is not None:
+            clear &= ~keep_out
         if near is not None and shadow is not None:
             clear &= ~self._shadows(frame, near, shadow)
         if self._prev_frame is not None:

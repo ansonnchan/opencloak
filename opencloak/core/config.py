@@ -21,6 +21,9 @@ class Config:
     mask_feather_px: int = 15
     # extra margin when learning, so blurry body edges never leak into the background
     learn_margin_px: int = 20
+    # ...and this much once the room is mostly known (coverage at low_coverage): right next to
+    # someone the room is lit by them, and learning it leaves silhouettes of where they stood
+    learn_margin_known_px: int = 150
     # frames a pixel must stay clear before we trust it (~0.3s); too low and motion leaves ghosts
     learn_after_frames: int = 10
     # EMA rate: follows slow lighting changes without smearing in noise

@@ -118,11 +118,17 @@ class Engine:
         # learning follows the segmenter alone: if the room really changed next to you (a bag
         # moved), it gets learned instead of hidden forever
         learn_mask = grow(dist, cfg.mask_grow_px + cfg.learn_margin_px)
+        keep_out = None
+        if self.background.coverage >= cfg.low_coverage:
+            # the room is known; right next to someone it's lit by them (their soft shadow,
+            # light bouncing off them, the camera's local tone mapping), and learning that
+            # shows later as silhouettes of where they stood
+            keep_out = grow(dist, cfg.mask_grow_px + cfg.learn_margin_known_px)
         if self.shadows and covered.any():
             near = grow(dist, cfg.shadow_band_px)
-            self.background.update(frame, learn_mask, near, self._shadow_rule)
+            self.background.update(frame, learn_mask, near, self._shadow_rule, keep_out)
         else:
-            self.background.update(frame, learn_mask)
+            self.background.update(frame, learn_mask, keep_out=keep_out)
         self._advance(now, people is not None, list(masks))
 
         plate = None

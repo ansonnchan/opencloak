@@ -115,6 +115,7 @@ The key idea is to **learn the background only where nobody is standing.**
   - On the first sighting: `background = frame`, `seen = True`.
   - After that: an exponential moving average, `background = (1-α)·background + α·frame` with α ≈ 0.05. This follows slow lighting changes while rejecting noise.
   - Only pixels that **held still** since the last frame (no channel changed by more than 25) count as clear. Otherwise a blurred hand the segmenter missed, or a pet, would smear into the room; a bag that really moved is still, so it's learned.
+  - **Wider margin once the room is known** (2026-12-10). While coverage is under 85%, learning goes right up to 20 px from the person, so walking reveals the room. After that (normally right after the start-up capture) nothing within 150 px of them is learned: there the room is lit by them (a soft shadow too faint for the shadow rule, light bouncing off them, the camera's local tone mapping), and learning it left darker or lighter silhouettes of where they'd stood. In simulation a 6% soft shadow came back 10 levels dark; now 0.5. The exposure is still measured outside the narrow margin. Cost: a bag moved right next to you is learned only once you step away.
 - **Coverage %** is the share of `seen` pixels, shown in the HUD.
 - While someone is invisible, learning continues around them, so walking reveals more of the scene.
 - `R` resets everything (e.g. after moving the camera).
