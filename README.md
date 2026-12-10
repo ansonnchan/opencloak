@@ -19,7 +19,7 @@ A real-time invisibility effect for your webcam. Clap, and your whole body disap
 
 ## Demo
 
-![OpenCloak demo: count down, clap, vanish, and the jar you're holding floats in the room; clap again to come back](docs/assets/demo.gif)
+https://github.com/user-attachments/assets/b0ac46e4-134a-4bd2-9826-bdac17484729
 
 ## Quickstart
 
